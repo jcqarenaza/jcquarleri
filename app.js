@@ -6772,7 +6772,9 @@ function vFinanzas() {
           inp.onchange = function(){ guardarResumenTjPF(c.id, k, Number(inp.value||0)).then(function(){ renderAll(); }); };
           td.appendChild(inp); tr.appendChild(td);
           var dif = real ? real - x.cons : null;
-          tr.appendChild(el('td',{style:'text-align:right;font-weight:600;color:'+(dif===null?'#94a3b8':(Math.abs(dif)<1?'#3D8A32':'#A32D2D'))}, dif===null ? '—' : (Math.abs(dif)<1 ? 'OK' : (dif>0?'Falta cargar ':'Sobra ')+fmtTjPF(c, Math.abs(dif)))));
+          // Tolerancia: en tarjetas en pesos, una diferencia de hasta $50.000 (gastos propios de la tarjeta: intereses, impuestos, seguros) se da por OK
+          var tolTj = c.moneda==='USD' ? 1 : 50000, difOk = dif!==null && Math.abs(dif) <= tolTj;
+          tr.appendChild(el('td',{style:'text-align:right;font-weight:600;color:'+(dif===null?'#94a3b8':(difOk?'#3D8A32':'#A32D2D'))}, dif===null ? '—' : (difOk ? (Math.abs(dif)<1 ? 'OK' : 'OK · '+(dif>0?'+':'−')+fmtTjPF(c, Math.abs(dif))) : (dif>0?'Falta cargar ':'Sobra ')+fmtTjPF(c, Math.abs(dif)))));
           tbd.appendChild(tr);
         });
         tb.appendChild(tbd); tw.appendChild(tb); box.appendChild(tw);
