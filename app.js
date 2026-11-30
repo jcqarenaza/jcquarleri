@@ -6774,7 +6774,20 @@ function vFinanzas() {
           var dif = real ? real - x.cons : null;
           // Tolerancia: en tarjetas en pesos, una diferencia de hasta $50.000 (gastos propios de la tarjeta: intereses, impuestos, seguros) se da por OK
           var tolTj = c.moneda==='USD' ? 1 : 50000, difOk = dif!==null && Math.abs(dif) <= tolTj;
-          tr.appendChild(el('td',{style:'text-align:right;font-weight:600;color:'+(dif===null?'#94a3b8':(difOk?'#3D8A32':'#A32D2D'))}, dif===null ? '—' : (difOk ? (Math.abs(dif)<1 ? 'OK' : 'OK · '+(dif>0?'+':'−')+fmtTjPF(c, Math.abs(dif))) : (dif>0?'Falta cargar ':'Sobra ')+fmtTjPF(c, Math.abs(dif)))));
+          var tdDif = el('td',{style:'text-align:right;font-weight:600;color:'+(dif===null?'#94a3b8':(difOk?'#3D8A32':'#A32D2D'))}, dif===null ? '—' : (difOk ? (Math.abs(dif)<1 ? 'OK' : 'OK · '+(dif>0?'+':'−')+fmtTjPF(c, Math.abs(dif))) : (dif>0?'Falta cargar ':'Sobra ')+fmtTjPF(c, Math.abs(dif))));
+          if (difOk && Math.abs(dif) >= 1) {
+            var bOk = el('button',{class:'btn btnsm',style:'margin-left:8px;padding:2px 8px;font-size:11px',title:'Deja monto y fecha (vencimiento) del gasto de tarjeta según el resumen real'},'OK');
+            bOk.onclick = function(){
+              var gT = gastoTarjetaDeResumenPF(c, vencFechaTjPF(c,k));
+              if (!gT) { alert('No encontré un gasto de tarjeta sin pagar para este ciclo (vence '+(vencFechaTjPF(c,k)||'sin fecha')+').'); return; }
+              var vF = vencFechaTjPF(c,k), cambios = {monto:real};
+              if (vF) cambios.fecha = vF;
+              if (!confirm('Actualizar «'+gT.concepto+'»:\nMonto: '+fmt(gT.monto)+' → '+fmt(real)+' (resumen real)'+(vF ? '\nFecha: '+String(gT.fecha||'sin fecha').slice(0,10)+' → '+vF+' (vencimiento)' : '')+'?')) return;
+              dbUpd('panel_pf_gastos', gT.id, cambios).then(function(){ gT.monto = real; if (vF) gT.fecha = vF; renderAll(); }).catch(function(e){ alert('No se pudo guardar: '+e.message); });
+            };
+            tdDif.appendChild(bOk);
+          }
+          tr.appendChild(tdDif);
           tbd.appendChild(tr);
         });
         tb.appendChild(tbd); tw.appendChild(tb); box.appendChild(tw);
