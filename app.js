@@ -6772,18 +6772,28 @@ function vFinanzas() {
           inp.onchange = function(){ guardarResumenTjPF(c.id, k, Number(inp.value||0)).then(function(){ renderAll(); }); };
           td.appendChild(inp); tr.appendChild(td);
           var dif = real ? real - x.cons : null;
-          // Tolerancia: en tarjetas en pesos, una diferencia de hasta $50.000 (gastos propios de la tarjeta: intereses, impuestos, seguros) se da por OK
-          var tolTj = c.moneda==='USD' ? 1 : 50000, difOk = dif!==null && Math.abs(dif) <= tolTj;
+          // Tolerancia: hasta $50.000 en tarjetas en pesos (USD 50 en las de dólares) (gastos propios de la tarjeta: intereses, impuestos, seguros) se da por OK
+          var tolTj = c.moneda==='USD' ? 50 : 50000, difOk = dif!==null && Math.abs(dif) <= tolTj;
           var tdDif = el('td',{style:'text-align:right;font-weight:600;color:'+(dif===null?'#94a3b8':(difOk?'#3D8A32':'#A32D2D'))}, dif===null ? '—' : (difOk ? (Math.abs(dif)<1 ? 'OK' : 'OK · '+(dif>0?'+':'−')+fmtTjPF(c, Math.abs(dif))) : (dif>0?'Falta cargar ':'Sobra ')+fmtTjPF(c, Math.abs(dif))));
           if (difOk && Math.abs(dif) >= 1) {
             var bOk = el('button',{class:'btn btnsm',style:'margin-left:8px;padding:2px 8px;font-size:11px',title:'Deja monto y fecha (vencimiento) del gasto de tarjeta según el resumen real'},'OK');
             bOk.onclick = function(){
               var gT = gastoTarjetaDeResumenPF(c, vencFechaTjPF(c,k));
-              if (!gT) { alert('No encontré un gasto de tarjeta sin pagar para este ciclo (vence '+(vencFechaTjPF(c,k)||'sin fecha')+').'); return; }
-              var vF = vencFechaTjPF(c,k), cambios = {monto:real};
+              var vF = vencFechaTjPF(c,k), esUsdT = c.moneda==='USD', cambios = esUsdT ? {monto_usd:real} : {monto:real}, gMontoAct = esUsdT ? Number(gT&&gT.monto_usd||0) : Number(gT&&gT.monto||0);
+              if (!gT) {
+                // No existe el gasto de tarjeta de ese ciclo: se crea en el mes del vencimiento
+                if (!vF) { alert('No encontré un gasto de tarjeta sin pagar para este ciclo y el ciclo no tiene fecha de vencimiento para crearlo.'); return; }
+                var mmT = mesesPF.find(function(x){ return Number(x.year)===Number(vF.slice(0,4)) && Number(x.month)===Number(vF.slice(5,7)); });
+                if (!mmT) { alert('No hay un mes cargado para '+vF.slice(0,7)+'. Creá ese mes primero.'); return; }
+                if (!confirm('No hay un gasto de tarjeta sin pagar para este ciclo. ¿Crear «'+c.nombre+'» en '+vF.slice(0,7)+'?\nMonto: '+fmtTjPF(c, real)+'\nFecha: '+vF)) return;
+                var rowT = {mes_id:mmT.id, concepto:c.nombre, categoria:'Tarjetas', tipo:'tarjeta', monto:(c.moneda==='USD'?0:real), fecha:vF, pagado:false};
+                if (c.moneda==='USD') rowT.monto_usd = real;
+                dbIns('panel_pf_gastos', rowT).then(function(r){ var g = (r&&r[0])||rowT; if (!g._entregas) g._entregas = []; gastosPF.push(g); renderAll(); }).catch(function(e){ alert('No se pudo crear: '+e.message); });
+                return;
+              }
               if (vF) cambios.fecha = vF;
-              if (!confirm('Actualizar «'+gT.concepto+'»:\nMonto: '+fmt(gT.monto)+' → '+fmt(real)+' (resumen real)'+(vF ? '\nFecha: '+String(gT.fecha||'sin fecha').slice(0,10)+' → '+vF+' (vencimiento)' : '')+'?')) return;
-              dbUpd('panel_pf_gastos', gT.id, cambios).then(function(){ gT.monto = real; if (vF) gT.fecha = vF; renderAll(); }).catch(function(e){ alert('No se pudo guardar: '+e.message); });
+              if (!confirm('Actualizar «'+gT.concepto+'»:\nMonto: '+fmtTjPF(c, gMontoAct)+' → '+fmtTjPF(c, real)+' (resumen real)'+(vF ? '\nFecha: '+String(gT.fecha||'sin fecha').slice(0,10)+' → '+vF+' (vencimiento)' : '')+'?')) return;
+              dbUpd('panel_pf_gastos', gT.id, cambios).then(function(){ if (esUsdT) gT.monto_usd = real; else gT.monto = real; if (vF) gT.fecha = vF; renderAll(); }).catch(function(e){ alert('No se pudo guardar: '+e.message); });
             };
             tdDif.appendChild(bOk);
           }
