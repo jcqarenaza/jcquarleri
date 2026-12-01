@@ -4392,7 +4392,7 @@ function vFinanzas() {
       var fila = el('div',{style:'display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border-radius:12px;background:#F6F9FC;margin-bottom:6px;font-size:13px'});
       fila.appendChild(el('span',{style:'font-weight:600;color:#0C6FA3;min-width:70px'}, MESES_CORTOS[x.mes-1]+' '+x.anio));
       fila.appendChild(el('span',{style:'flex:1;min-width:120px'}, (x.concepto||'-')+(x.fecha?' \u00B7 '+fdate(x.fecha):'')));
-      fila.appendChild(el('b',{}, Number(x.prestamo_monto||0)>0 ? fmtMon(x.prestamo_monto,'USD')+' (\u2248 '+fmt(x.monto||0)+')' : fmt(x.monto||0)));
+      fila.appendChild(el('b',{}, Number(x.prestamo_monto||0)>0 ? fmtMon(x.prestamo_monto,'USD')+' (\u2248 '+fmt(eqHoyPF(x.prestamo_monto))+' hoy)' : fmt(x.monto||0)));
       if (saldoTxt) fila.appendChild(el('span',{style:'font-size:11px;color:#64748B;white-space:nowrap'}, 'saldo: '+saldoTxt));
       var be = el('button',{class:'btn btnsm',title:'Editar monto, fecha o mes'},'Editar');
       be.onclick = function(){ mEditarProgramadoPF(x); };
@@ -5098,6 +5098,7 @@ function vFinanzas() {
       resCard.appendChild(rc1);
       if (totalMesUSD > 0) {
         var rc2=el('div',{}); rc2.appendChild(el('div',{class:'st'},'Total gastado del mes (USD)')); rc2.appendChild(el('div',{style:'font-size:18px;font-weight:700;color:#A32D2D'},fmtMon(totalMesUSD,'USD')));
+        rc2.appendChild(el('div',{style:'font-size:10px;color:#0C6FA3;font-weight:500'}, '≈ '+fmt(eqHoyPF(totalMesUSD))+' al dólar de hoy'));
         resCard.appendChild(rc2);
       }
       if (negocioMes.ars>0 || negocioMes.usd>0) {
@@ -5342,6 +5343,7 @@ function vFinanzas() {
           if (Number(g.monto)>0) partes.push(fmt(g.monto));
           if (Number(g.monto_usd)>0) partes.push(fmtMon(g.monto_usd,'USD'));
           tdMonto.textContent = partes.length ? partes.join(' + ') : fmt(0);
+          if (Number(g.monto_usd)>0) tdMonto.appendChild(el('div',{style:'font-size:10px;color:#0C6FA3;font-weight:500'}, '≈ '+fmt(eqHoyPF(g.monto_usd))+' hoy'));
           if (tieneNegocio) {
             var partesNeg = [];
             if (Number(g.monto_negocio)>0) partesNeg.push(fmt(g.monto_negocio));
@@ -5516,7 +5518,7 @@ function vFinanzas() {
         if (esGrupoPedrito && sueldoMostrar > 0) ghr.appendChild(el('span',{style:'color:#0B9EDA'}, 'Sueldo Daiana ' + fmt(sueldoMostrar)));
         ghr.appendChild(el('span',{style:'color:#3D8A32'}, 'Pagado ' + fmt(Math.round(pagadoGrp))));
         ghr.appendChild(el('span',{style:'color:'+(pendienteGrp>0?'#A32D2D':'#94A3B8')}, 'Sin pagar ' + fmt(Math.round(pendienteGrp))));
-        ghr.appendChild(el('span',{style:'color:#64748B'}, 'Total ' + fmt(subtotal) + (subtotalUSD>0?' + '+fmtMon(subtotalUSD,'USD'):'')));
+        ghr.appendChild(el('span',{style:'color:#64748B'}, 'Total ' + fmt(subtotal) + (subtotalUSD>0?' + '+fmtMon(subtotalUSD,'USD')+' (≈ '+fmt(eqHoyPF(subtotalUSD))+' hoy)':'')));
         ghead.appendChild(ghr);
         content.appendChild(ghead);
         var gcuerpo = el('div',{style:abierto ? '' : 'display:none'});
@@ -5621,6 +5623,8 @@ function vFinanzas() {
     }
 
 
+    // Equivalente en pesos de un monto en USD al dólar de hoy (solo referencia: la deuda real sigue en dólares)
+    function eqHoyPF(usd) { return Math.round((Number(usd)||0) * tcUSD); }
     function fmtMon(n, moneda) {
       n = Number(n)||0;
       if (moneda==='USD') return 'USD '+n.toLocaleString('en-US',{minimumFractionDigits:0, maximumFractionDigits:2});
@@ -5673,7 +5677,7 @@ function vFinanzas() {
       var saldoUSD = activos.filter(function(p){ return p.moneda==='USD'; }).reduce(function(s,p){ return s + Math.max(0, Number(p.monto_total) - pagadoPrestamoPF(p)); }, 0);
       var resCard=el('div',{class:'card',style:'padding:16px;margin-bottom:14px;display:flex;gap:24px;flex-wrap:wrap'});
       var c1=el('div',{}); c1.appendChild(el('div',{class:'st'},'Saldo adeudado (ARS)')); c1.appendChild(el('div',{style:'font-size:18px;font-weight:700;color:#A32D2D'},fmt(saldoARS)));
-      var c2=el('div',{}); c2.appendChild(el('div',{class:'st'},'Saldo adeudado (USD)')); c2.appendChild(el('div',{style:'font-size:18px;font-weight:700;color:#A32D2D'},fmtMon(saldoUSD,'USD')));
+      var c2=el('div',{}); c2.appendChild(el('div',{class:'st'},'Saldo adeudado (USD)')); c2.appendChild(el('div',{style:'font-size:18px;font-weight:700;color:#A32D2D'},fmtMon(saldoUSD,'USD'))); c2.appendChild(el('div',{style:'font-size:10px;color:#0C6FA3;font-weight:500'}, '≈ '+fmt(eqHoyPF(saldoUSD))+' al dólar de hoy'));
       resCard.appendChild(c1); resCard.appendChild(c2);
       content.appendChild(resCard);
 
@@ -5688,6 +5692,7 @@ function vFinanzas() {
         var left = el('div',{});
         left.appendChild(el('div',{style:'font-weight:600;font-size:14px'}, p.nombre + (p.activo?'':' (saldado)') + ' · '+(p.moneda||'ARS')));
         left.appendChild(el('div',{style:'font-size:12px;color:#64748B;margin-top:2px'}, fmtMon(pagado,p.moneda)+' pagado de '+fmtMon(p.monto_total,p.moneda)+(p.fecha?' · al '+fdate(p.fecha):'')));
+        if (p.moneda==='USD') left.appendChild(el('div',{style:'font-size:11px;color:#0C6FA3;margin-top:2px'}, 'Al dólar de hoy ($'+Math.round(tcUSD).toLocaleString('es-AR')+'): pagado ≈ '+fmt(eqHoyPF(pagado))+' de ≈ '+fmt(eqHoyPF(p.monto_total))));
         head.appendChild(left);
         var right = el('div',{style:'display:flex;gap:6px;flex-shrink:0'});
         var btnPago = el('button',{class:'btn btns btnsm'},'+ Registrar / programar pago');
@@ -5720,7 +5725,7 @@ function vFinanzas() {
         var bar = el('div',{style:'background:#F1F5F9;border-radius:4px;height:6px;margin-top:10px'});
         bar.appendChild(el('div',{style:'height:6px;border-radius:4px;background:'+(saldo<=0?'#5BBD4E':'#0B9EDA')+';width:'+pct+'%'}));
         card.appendChild(bar);
-        card.appendChild(el('div',{style:'font-size:11px;color:#64748B;margin-top:4px'}, saldo>0 ? 'Saldo: '+fmtMon(saldo,p.moneda) : 'Pagado en su totalidad'));
+        card.appendChild(el('div',{style:'font-size:11px;color:#64748B;margin-top:4px'}, saldo>0 ? 'Saldo: '+fmtMon(saldo,p.moneda)+(p.moneda==='USD' ? ' · ≈ '+fmt(eqHoyPF(saldo))+' al dólar de hoy' : '') : 'Pagado en su totalidad'));
         var pend = gastosPF.filter(function(g){ return g.prestamo_id===p.id && !g.pagado; }).sort(function(x,y){ return String(x.fecha||'').localeCompare(String(y.fecha||'')); });
         // Saldo que queda despues de cada pago futuro (pendientes + programados, en orden de fecha)
         var progsP = gastosProgPF.filter(function(x){ return x.prestamo_id===p.id; }).sort(function(a,b){ return (a.anio-b.anio) || (a.mes-b.mes); });
@@ -5738,7 +5743,7 @@ function vFinanzas() {
           pend.filter(function(){ return prestAbiertoPF(p.id+'-pend'); }).forEach(function(g) {
             var f = el('div',{style:'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;padding:6px 0;border-top:1px solid #F1F5F9'});
             var usdG = p.moneda==='USD' && Number(g.prestamo_monto||0)>0;
-            f.appendChild(el('span',{}, (g.fecha ? fdate(g.fecha) : 'sin fecha')+' · '+(usdG ? fmtMon(g.prestamo_monto,'USD')+(Number(g.monto)>0 ? ' (≈ '+fmt(g.monto)+')' : '') : fmt(g.monto))+' · saldo: '+(saldoLuego['g'+g.id]||'-')));
+            f.appendChild(el('span',{}, (g.fecha ? fdate(g.fecha) : 'sin fecha')+' · '+(usdG ? fmtMon(g.prestamo_monto,'USD')+' (≈ '+fmt(eqHoyPF(g.prestamo_monto))+' hoy)' : fmt(g.monto))+' · saldo: '+(saldoLuego['g'+g.id]||'-')));
             var bP = el('button',{class:'btn btnp btnsm'},'Marcar pagado');
             bP.onclick = function(){ mMarcarPagadoPF(g, function(){ renderAll(); }); };
             f.appendChild(bP); card.appendChild(f);
@@ -6867,13 +6872,13 @@ function vFinanzas() {
         content.appendChild(box); return;
       }
       var kp = el('div',{style:'display:flex;gap:24px;flex-wrap:wrap;margin-bottom:14px'});
-      function kpi(l,v,c){ var x=el('div',{}); x.appendChild(el('div',{style:'font-size:11px;color:#64748B'},l)); x.appendChild(el('div',{style:'font-size:17px;font-weight:700;color:'+c},v)); kp.appendChild(x); }
+      function kpi(l,v,c,sub){ var x=el('div',{}); x.appendChild(el('div',{style:'font-size:11px;color:#64748B'},l)); x.appendChild(el('div',{style:'font-size:17px;font-weight:700;color:'+c},v)); if (sub) x.appendChild(el('div',{style:'font-size:10px;color:#0C6FA3;font-weight:500'},sub)); kp.appendChild(x); }
       kpi('Disponible en pesos', fmt(Math.round(disponibleArsPF())), '#3D8A32');
-      kpi('Dólares', 'USD '+(Math.round(disponibleUsdPF()*100)/100), '#0B9EDA');
+      kpi('Dólares', 'USD '+(Math.round(disponibleUsdPF()*100)/100), '#0B9EDA', '≈ '+fmt(eqHoyPF(disponibleUsdPF()))+' al dólar de hoy ($'+Math.round(tcUSD).toLocaleString('es-AR')+')');
       kpi('Descubierto', fmt(Math.round(descubiertoPF())), descubiertoPF()<0 ? '#A32D2D' : '#64748B');
       if (consumoTarjetaPF() > 0) kpi('Consumo en tarjeta', fmt(Math.round(consumoTarjetaPF())), '#854F0B');
       if (reservadoArsPF() > 0) kpi('Reservado en pesos', fmt(Math.round(reservadoArsPF())), '#854F0B');
-      if (reservadoUsdPF() > 0) kpi('Reservado en USD', 'USD '+(Math.round(reservadoUsdPF()*100)/100), '#854F0B');
+      if (reservadoUsdPF() > 0) kpi('Reservado en USD', 'USD '+(Math.round(reservadoUsdPF()*100)/100), '#854F0B', '≈ '+fmt(eqHoyPF(reservadoUsdPF()))+' hoy');
       box.appendChild(kp);
       var grupos = [], gmap = {};
       cuentasPF.forEach(function(c){ var k = instCtaPF(c); if (!gmap[k]) { gmap[k] = {k:k, items:[]}; grupos.push(gmap[k]); } gmap[k].items.push(c); });
@@ -6890,7 +6895,7 @@ function vFinanzas() {
         var resu = el('div',{style:'display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;justify-content:flex-end'});
         if (esTj) resu.appendChild(el('span',{style:'font-size:14px;font-weight:700;color:'+(deudaTj>0?'#854F0B':'#64748B')}, 'Debés '+fmt(Math.round(deudaTj))));
         else resu.appendChild(el('span',{style:'font-size:14px;font-weight:700;color:'+(sumArs<0?'#A32D2D':'#1a2e4a')}, fmt(Math.round(sumArs))));
-        if (!esTj && g.items.some(function(c){ return c.moneda==='USD' && !c.reservada; })) resu.appendChild(el('span',{style:'font-size:14px;font-weight:700;color:#0B9EDA'}, 'USD '+(Math.round(sumUsd*100)/100)));
+        if (!esTj && g.items.some(function(c){ return c.moneda==='USD' && !c.reservada; })) resu.appendChild(el('span',{style:'font-size:14px;font-weight:700;color:#0B9EDA'}, 'USD '+(Math.round(sumUsd*100)/100)+' (≈ '+fmt(eqHoyPF(sumUsd))+')'));
         if (resArs>0 || resUsd>0) resu.appendChild(el('span',{style:'font-size:12px;font-weight:600;color:#854F0B'}, '🔒 '+[resArs>0?fmt(Math.round(resArs)):'', resUsd>0?'USD '+(Math.round(resUsd*100)/100):''].filter(Boolean).join(' + ')));
         cab.appendChild(resu);
         var chev = el('span',{style:'color:#94a3b8;font-size:12px;width:12px;text-align:center'}, cuentasAbiertasPF[g.k] ? '▾' : '▸');
@@ -6907,6 +6912,7 @@ function vFinanzas() {
           if (c.ingreso_default) rot += ' · recibe cobros';
           izq.appendChild(el('div',{style:'font-size:12px;color:#64748B'}, rot));
           izq.appendChild(el('div',{style:'font-size:16px;font-weight:700;color:'+(sa<0?'#A32D2D':(c.reservada?'#854F0B':'#1a2e4a'))}, usd ? 'USD '+(Math.round(sa*100)/100) : fmt(Math.round(sa))));
+          if (usd) izq.appendChild(el('div',{style:'font-size:10px;color:#0C6FA3;font-weight:500'}, '≈ '+fmt(eqHoyPF(sa))+' al dólar de hoy'));
           izq.appendChild(el('div',{style:'font-size:10px;color:#94a3b8'}, 'base '+(usd?'USD '+c.saldo_inicial:fmt(Number(c.saldo_inicial)))+' al '+fmtFechaHoraPF(new Date(c.saldo_inicial_ts).getTime())));
           fila.appendChild(izq);
           var td = el('div',{style:'white-space:nowrap'});
