@@ -259,7 +259,7 @@ function calcAlertas(asigs, alertasDb) {
   var out = [];
   asigs.forEach(function(a) {
     if (!a.activo) return;
-    if (a._cli && a._cli.es_demo) return;
+    if (a._cli && (a._cli.es_demo || a._cli.eliminado || a._cli.pausado)) return;
     if (Number(a.fee_mensual||0) > 0) {
       for (var d=0; d<=1; d++) {
         var fd = new Date(hoy.getFullYear(), hoy.getMonth()+d, a.dia_cobro||1);
