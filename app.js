@@ -4851,6 +4851,12 @@ function vFinanzas() {
         }
       }
       jField('Sueldo depositado (Juan)','juan_sueldo',j.juan_sueldo,3);
+      // Cuenta donde entró el sueldo: se registra como movimiento (suma al saldo de la cuenta sin cargarse como ingreso, el sueldo ya cuenta en la liquidación)
+      var notaSueldoJ = 'Sueldo depositado: '+m.id;
+      var movSueldoJ = movimientosPF.find(function(x){ return x.notas===notaSueldoJ; });
+      var fgCtaSueldo = mkFg('¿A qué cuenta entró el sueldo?', selCuentaPF('jpf-cuenta', movSueldoJ ? movSueldoJ.cuenta_destino : cuentaDefaultIngresoPF(), 'ARS'));
+      fgCtaSueldo.style.gridColumn = 'span 3';
+      jGrid.appendChild(fgCtaSueldo);
       jCard.appendChild(jGrid);
       var jTot = el('div',{id:'jpf-totales', style:'background:#F8FAFC;border-radius:8px;padding:12px 14px;font-size:12px;color:#64748B'});
       function pintarTotalesJuan(tt) {
@@ -4909,8 +4915,17 @@ function vFinanzas() {
         upsert.then(function(){
           Object.assign(j, body, {mes_id:m.id});
           if (!juanPF.includes(j)) juanPF.push(j);
-          renderAll();
-        });
+          // Acreditar el sueldo en la cuenta elegida (si ya había un movimiento de este mes, se actualiza en vez de duplicarlo)
+          var sueldoJ = Number(body.juan_sueldo||0), ctaJ = gv('jpf-cuenta')||'';
+          if (!(sueldoJ>0) || !ctaJ) return;
+          var movJ = movimientosPF.find(function(x){ return x.notas===notaSueldoJ; });
+          if (movJ) {
+            if (Number(movJ.monto_destino)===sueldoJ && movJ.cuenta_destino===ctaJ) return;
+            return dbUpd('panel_pf_movimientos', movJ.id, {cuenta_destino:ctaJ, monto_origen:sueldoJ, monto_destino:sueldoJ}).then(function(){ movJ.cuenta_destino = ctaJ; movJ.monto_origen = sueldoJ; movJ.monto_destino = sueldoJ; });
+          }
+          return dbIns('panel_pf_movimientos', {fecha:new Date().toISOString().slice(0,10), cuenta_origen:null, cuenta_destino:ctaJ, monto_origen:sueldoJ, monto_destino:sueldoJ, tc:null, notas:notaSueldoJ})
+            .then(function(r){ if (r && r[0]) movimientosPF.push(r[0]); });
+        }).then(function(){ renderAll(); }).catch(function(e){ alert('Error guardando: '+e.message); });
       };
       jCard.appendChild(btnGuardarJuan);
       content.appendChild(jCard);
@@ -6912,7 +6927,7 @@ function vFinanzas() {
           var co = cuentasPF.find(function(x){ return x.id===mv.cuenta_origen; }) || {nombre:(mv.cuenta_origen ? '?' : 'Cobro de deuda'),moneda:'ARS'}, cd = cuentasPF.find(function(x){ return x.id===mv.cuenta_destino; }) || {nombre:'?',moneda:'ARS'};
           function mm(n,c){ return c.moneda==='USD' ? 'USD '+n : fmt(Math.round(Number(n))); }
           var f = el('div',{style:'display:flex;justify-content:space-between;align-items:center;font-size:12px;padding:4px 0;border-bottom:1px solid #F1F5F9'});
-          f.appendChild(el('span',{}, fdate(mv.fecha)+' · '+(mv.cuenta_origen ? etiqCtaPF(co) : (/^Pr[eé]stamo/.test(mv.notas||'') ? '\uD83C\uDFE6 Pr\u00E9stamo recibido' : (/^Plata recibida/.test(mv.notas||'') ? '\uD83D\uDCB0 Plata recibida' : '\uD83D\uDCB5 Cobro de deuda')))+' → '+etiqCtaPF(cd)+' · '+mm(mv.monto_origen,co)+(co.moneda!==cd.moneda ? ' → '+mm(mv.monto_destino,cd)+(mv.tc?' (dólar a '+fmt(Number(mv.tc))+')':'') : '')+(mv.notas?' · '+mv.notas:'')));
+          f.appendChild(el('span',{}, fdate(mv.fecha)+' · '+(mv.cuenta_origen ? etiqCtaPF(co) : (/^Pr[eé]stamo/.test(mv.notas||'') ? '\uD83C\uDFE6 Pr\u00E9stamo recibido' : (/^Sueldo depositado/.test(mv.notas||'') ? '\uD83D\uDCBC Sueldo' : /^Plata recibida/.test(mv.notas||'') ? '\uD83D\uDCB0 Plata recibida' : '\uD83D\uDCB5 Cobro de deuda')))+' → '+etiqCtaPF(cd)+' · '+mm(mv.monto_origen,co)+(co.moneda!==cd.moneda ? ' → '+mm(mv.monto_destino,cd)+(mv.tc?' (dólar a '+fmt(Number(mv.tc))+')':'') : '')+(mv.notas?' · '+mv.notas:'')));
           var bd = el('button',{class:'btn btnsm',style:'background:#FCEBEB;border-color:#FCEBEB;color:#A32D2D'},'×');
           bd.onclick = function(){ if (!confirm('Eliminar este movimiento?')) return; sbFetch('panel_pf_movimientos?id=eq.'+mv.id,{method:'DELETE',prefer:'return=minimal'}).then(function(){ movimientosPF.splice(movimientosPF.indexOf(mv),1); renderAll(); }); };
           f.appendChild(bd); box.appendChild(f);
