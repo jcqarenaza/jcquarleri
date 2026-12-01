@@ -274,10 +274,24 @@ function calcAlertas(asigs, alertasDb) {
           var ignorada = alertasDb.some(function(al) {
             return al.asignacion_id===a.id && al.tipo==='fee_mensual' && al.mes===mes && al.anio===anio && al.estado==='ignorado';
           });
-          if (!ya && !ignorada) out.push({tipo:'fee', asig:a, dias:dias, mes:mes, anio:anio, monto:Number(a.fee_mensual)});
+          // Si ese mes ya tiene un cobro de fee pendiente generado por el sistema, el aviso sale de ese cobro (mas abajo)
+          var yaPend = a._cobs.some(function(c) {
+            return c.estado!=='pagado' && c.tipo_cobro==='fee' && c.created_at && c.created_at.slice(0,7)===anio+'-'+ms && c.fecha_vencimiento && new Date(c.fecha_vencimiento+'T00:00:00') < hoy;
+          });
+          if (!ya && !ignorada && !yaPend) out.push({tipo:'fee', asig:a, dias:dias, mes:mes, anio:anio, monto:Number(a.fee_mensual)});
         }
       }
     }
+    // Fees ya generados que vencieron y siguen sin cobrarse (no dependen del mes calendario)
+    (a._cobs||[]).forEach(function(c) {
+      if (c.tipo_cobro!=='fee' || c.estado==='pagado' || !c.fecha_vencimiento) return;
+      var fv = new Date(c.fecha_vencimiento+'T00:00:00');
+      if (!(fv < hoy)) return;
+      var cr = String(c.created_at||c.fecha_vencimiento);
+      var ign = alertasDb.some(function(al) { return al.asignacion_id===a.id && al.tipo==='fee_mensual' && al.mes===Number(cr.slice(5,7)) && al.anio===Number(cr.slice(0,4)) && al.estado==='ignorado'; });
+      if (ign) return;
+      out.push({tipo:'fee', asig:a, cobro:c, dias:Math.round((fv-hoy)/86400000), mes:Number(cr.slice(5,7)), anio:Number(cr.slice(0,4)), monto:Math.max(0, Number(c.monto||0) - pagadoDe(c))});
+    });
     var totI = totalFases(a);
     var pagI = pagadoImplementacion(a);
     if (totI > 0 && pagI < totI) out.push({tipo:'impl', asig:a, saldo:totI-pagI, total:totI, pagado:pagI});
@@ -613,8 +627,9 @@ function vAlertas() {
         info.appendChild(sub);
         row.appendChild(info);
         row.appendChild(el('span', {style:'background:'+bg+';color:'+col+';padding:3px 10px;border-radius:20px;font-size:11px;font-weight:500'}, lbl));
-        var btn = el('button', {class:'btn btns btnsm'}, 'Cobrar fee');
-        (function(a, c, s, m, mes, anio) {
+        var btn = el('button', {class:'btn btns btnsm'}, al.cobro ? 'Registrar pago' : 'Cobrar fee');
+        if (al.cobro) { (function(cb) { btn.onclick = function() { mRegistrarPago(cb); }; })(al.cobro); }
+        else (function(a, c, s, m, mes, anio) {
           btn.onclick = function() { mCobrarFee(a, c, s, m, mes, anio); };
         })(aid, cl, si, al.monto, al.mes, al.anio);
         row.appendChild(btn);
