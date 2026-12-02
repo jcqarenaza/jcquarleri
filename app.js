@@ -3644,6 +3644,14 @@ function vFinanzas() {
     var empresaInicio = configMap.empresa_inicio ? new Date(configMap.empresa_inicio) : new Date('2026-05-01');
 
     var tcUSD = dolarData && dolarData.venta ? Number(dolarData.venta) : 1200;
+    // Cuotas en USD de préstamos (ej. Susana) aún sin pagar ni entregar: los pesos se recalculan al dólar de hoy (solo en pantalla, la base no cambia)
+    gastosPF.forEach(function(g){
+      if (!g.pagado && Number(g.prestamo_monto||0) > 0 && (g.moneda||'ARS')==='ARS' && !(Number(g.monto_usd||0)>0) && !(g._entregas||[]).length) {
+        g._montoGuardado = Number(g.monto||0);
+        g.monto = Math.round(Number(g.prestamo_monto) * tcUSD);
+        g._tcHoy = true;
+      }
+    });
     // Cotización por mes: si el mes está cerrado usa su TC congelado, si no el del día
     function tcDeMes(mesObj) { return (mesObj && mesObj.tc_usd) ? Number(mesObj.tc_usd) : tcUSD; }
     // Agrupa una lista de gastos PF por GASTO_GRUPOS_PF (cada gasto cae en el primer grupo que matchea)
@@ -5358,6 +5366,7 @@ function vFinanzas() {
           if (Number(g.monto)>0) partes.push(fmt(g.monto));
           if (Number(g.monto_usd)>0) partes.push(fmtMon(g.monto_usd,'USD'));
           tdMonto.textContent = partes.length ? partes.join(' + ') : fmt(0);
+          if (g._tcHoy) tdMonto.appendChild(el('div',{style:'font-size:10px;color:#0C6FA3;font-weight:500'}, fmtMon(g.prestamo_monto,'USD')+' al dólar de hoy ($'+Math.round(tcUSD).toLocaleString('es-AR')+')'));
           if (Number(g.monto_usd)>0) tdMonto.appendChild(el('div',{style:'font-size:10px;color:#0C6FA3;font-weight:500'}, '≈ '+fmt(eqHoyPF(g.monto_usd))+' hoy'));
           if (tieneNegocio) {
             var partesNeg = [];
