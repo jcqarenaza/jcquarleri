@@ -909,7 +909,8 @@ function vSistemas() {
           function renderKPIs(data, col) {
             col.innerHTML = '';
             col.style.display = 'grid';
-            col.style.gridTemplateColumns = 'repeat(auto-fit,minmax(90px,1fr))';
+            // Columnas fijas = cantidad de KPIs (con auto-fit, la fila 'Doble click' que ocupa todo el ancho impedia que las columnas vacias colapsen y los KPIs quedaban amontonados a la izquierda)
+            col.style.gridTemplateColumns = 'repeat('+data.length+',minmax(0,1fr))';
             data.forEach(function(m) {
               var cell = el('div', {style:'padding:8px 6px;text-align:center;border-right:.5px solid #E2E8F0;min-width:0'});
               cell.appendChild(el('div', {style:'font-size:'+(m.big?'16':'13')+'px;font-weight:600;color:'+m.col+';overflow:hidden;text-overflow:ellipsis;white-space:nowrap'}, m.val));
