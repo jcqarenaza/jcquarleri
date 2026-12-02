@@ -827,7 +827,8 @@ function vSistemas() {
         if (s.url_produccion) hdr.appendChild(el('div', {style:'font-size:12px;color:#94a3b8;margin-bottom:2px'}, s.url_produccion));
         // KPIs comerciales del sistema (suma de todas las asignaciones)
         var kpiLine = el('div', {style:'font-size:11px;color:#64748B;display:flex;gap:6px 12px;flex-wrap:wrap;margin-top:4px;align-items:center'});
-        var asigsSis = (_D && _D.asigs ? _D.asigs : []).filter(function(a){ return a.sistema_id === s.id; });
+        // Solo asignaciones de clientes reales y activos: no cuentan demos, eliminados ni pausados
+        var asigsSis = (_D && _D.asigs ? _D.asigs : []).filter(function(a){ return a.sistema_id === s.id && a.activo !== false && !(a._cli && (a._cli.es_demo || a._cli.eliminado || a._cli.pausado)); });
         var totImplSis = asigsSis.reduce(function(sum,a){ return sum + totalFases(a); }, 0);
         var pagImplSis = asigsSis.reduce(function(sum,a){ return sum + pagadoImplementacion(a); }, 0);
         var saldoImplSis = totImplSis - pagImplSis;
