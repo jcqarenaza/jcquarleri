@@ -5485,7 +5485,7 @@ function vFinanzas() {
             addFg(body, 'Moneda de la entrega', selMon);
           }
           mkRow2(body,
-            mkFg('Monto de la entrega', mkInput('epf-monto','number',saldoDe(inicial))),
+            mkFg('Monto de la entrega', mkInput('epf-monto','number',(inicial==='ARS' && g.categoria==='Tarjetas' && minimoGastoPF(g) > 0 && minimoGastoPF(g) < saldoDe(inicial)) ? Math.round(minimoGastoPF(g)*100)/100 : saldoDe(inicial))),
             mkFg('Fecha', mkInput('epf-fecha','date',new Date().toISOString().slice(0,10)))
           );
           addFg(body, 'Nota (opcional)', mkInput('epf-notas','text','','ej: primera entrega, efectivo'));
@@ -5501,6 +5501,10 @@ function vFinanzas() {
             if (!monto || monto<=0) { alert('Ingresa un monto válido'); return; }
             if (monto > saldo + 0.01) { alert('La entrega supera lo que falta ('+fmtM(saldo,mon)+')'); return; }
             if (!fecha) { alert('Ingresa la fecha'); return; }
+            // Si la entrega cubre todo lo que falta, el gasto queda pagado: se pide confirmar para que no pase sin querer
+            if (mon==='ARS' && hayARS && monto >= saldo - 0.01 && !(hayUSD && saldoUSDPF(g) > 0.01)) {
+              if (!confirm('Vas a registrar '+fmt(monto)+' y con eso «'+g.concepto+'» queda PAGADO COMPLETO.\n\n¿Confirmás? (Si querés pagar solo una parte, cancelá y cambiá el monto.)')) return;
+            }
             ok.disabled = true; ok.textContent = 'Guardando...';
             var rowIns = {gasto_id: g.id, monto: monto, fecha: fecha, notas: gv('epf-notas')||null};
             var ctaE = cuentasPF.length ? (gv('epf-cuenta')||null) : null;
