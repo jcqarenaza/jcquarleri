@@ -7997,9 +7997,9 @@ function vFinanzas() {
         var gtblCard2=el('div',{class:'card'});
         if (!gastosComunes2.length) { gtblCard2.appendChild(el('div',{class:'emp'},'Sin gastos registrados')); }
         else {
-          var gtbl2=el('table',{class:'tbl'}); gtbl2.appendChild(elH('thead',{},'<tr><th>Descripci\xF3n</th><th>Fecha</th><th style="text-align:right">Importe</th><th></th></tr>')); var gtb2=el('tbody');
-          gastosComunes2.forEach(function(g2){ var tr2=el('tr'); tr2.appendChild(el('td',{},g2.descripcion)); tr2.appendChild(el('td',{style:'font-size:12px;color:#64748B'},fdate(g2.fecha))); tr2.appendChild(el('td',{style:'text-align:right;font-weight:500;color:#A32D2D'},fmt(g2.importe))); var tdX3=el('td'); var btnX3=el('button',{class:'btn btnsm',style:'color:#E53E3E;border-color:#FECACA'},'x'); (function(gg2){btnX3.onclick=function(){if(confirm('Eliminar gasto?')){sbFetch('panel_juntada_gastos?id=eq.'+gg2.id,{method:'DELETE',headers:{'Prefer':'return=minimal'}}).then(function(){juntadaGastos=juntadaGastos.filter(function(x){return x.id!==gg2.id;});juntadaPagos=juntadaPagos.filter(function(x){return x.gasto_id!==gg2.id;});renderJuntada();});}};})(g2); tdX3.appendChild(btnX3); tr2.appendChild(tdX3); gtb2.appendChild(tr2); });
-          var trG2=el('tr',{style:'background:#FFF5F5'}); trG2.appendChild(el('td',{style:'font-weight:700;color:#A32D2D'},'TOTAL')); trG2.appendChild(el('td',{},''));  trG2.appendChild(el('td',{style:'text-align:right;font-weight:700;color:#A32D2D'},fmt(totalGastado2))); trG2.appendChild(el('td',{},''));
+          var gtbl2=el('table',{class:'tbl'}); gtbl2.appendChild(elH('thead',{},'<tr><th>Descripci\xF3n</th><th>Fecha</th><th>Pag\xF3</th><th style="text-align:right">Importe</th><th></th></tr>')); var gtb2=el('tbody');
+          gastosComunes2.forEach(function(g2){ var tr2=el('tr'); tr2.appendChild(el('td',{},g2.descripcion)); tr2.appendChild(el('td',{style:'font-size:12px;color:#64748B'},fdate(g2.fecha))); tr2.appendChild(el('td',{style:'font-size:12px;color:#1a2e4a'},quienPagoGastoJ(g2))); tr2.appendChild(el('td',{style:'text-align:right;font-weight:500;color:#A32D2D'},fmt(g2.importe))); var tdX3=el('td',{style:'white-space:nowrap'}); var btnE3=el('button',{class:'btn btnsm',style:'margin-right:4px'},'\u270E'); (function(gg3){btnE3.onclick=function(){mEditarGastoJuntada(gg3);};})(g2); tdX3.appendChild(btnE3); var btnX3=el('button',{class:'btn btnsm',style:'color:#E53E3E;border-color:#FECACA'},'x'); (function(gg2){btnX3.onclick=function(){if(confirm('Eliminar gasto?')){sbFetch('panel_juntada_gastos?id=eq.'+gg2.id,{method:'DELETE',headers:{'Prefer':'return=minimal'}}).then(function(){juntadaGastos=juntadaGastos.filter(function(x){return x.id!==gg2.id;});juntadaPagos=juntadaPagos.filter(function(x){return x.gasto_id!==gg2.id;});renderJuntada();});}};})(g2); tdX3.appendChild(btnX3); tr2.appendChild(tdX3); gtb2.appendChild(tr2); });
+          var trG2=el('tr',{style:'background:#FFF5F5'}); trG2.appendChild(el('td',{style:'font-weight:700;color:#A32D2D'},'TOTAL')); trG2.appendChild(el('td',{},''));  trG2.appendChild(el('td',{},''));  trG2.appendChild(el('td',{style:'text-align:right;font-weight:700;color:#A32D2D'},fmt(totalGastado2))); trG2.appendChild(el('td',{},''));
           gtb2.appendChild(trG2); gtbl2.appendChild(gtb2); gtblCard2.appendChild(gtbl2);
         }
         sec.appendChild(gtblCard2);
@@ -8120,6 +8120,42 @@ function vFinanzas() {
             foot.appendChild(cancelBtn()); var ok=el('button',{class:'btn btnp'},'Guardar');
             ok.onclick=function(){ var imp=Number(gv('je2-imp')||0); if(!imp){alert('Ingres\xE1 el importe');return;} ok.disabled=true;
               dbIns('panel_juntada_pagos',{participante_id:part.id,importe:imp,fecha:gv('je2-fec'),descripcion:gv('je2-desc')||null,tipo:'aporte'}).then(function(r){ juntadaPagos.push(r[0]); closeM(); renderJuntada(); }).catch(function(e){ alert('Error: '+e.message); ok.disabled=false; }); };
+            foot.appendChild(ok);
+          }));
+        }
+        function quienPagoGastoJ(g) {
+          var pg = juntadaPagos.filter(function(x){ return x.gasto_id===g.id; })[0];
+          if (!pg) return 'Caja / sin aporte';
+          var pa = juntadaParticipantes.filter(function(p){ return p.id===pg.participante_id; })[0];
+          return pa ? pa.nombre : '?';
+        }
+        function mEditarGastoJuntada(g) {
+          var pg = juntadaPagos.filter(function(x){ return x.gasto_id===g.id; })[0] || null;
+          var partsE = juntadaParticipantes.filter(function(p){ return p.activo || (pg && p.id===pg.participante_id); });
+          var opts = partsE.map(function(p){ return [p.id, p.nombre]; }).concat([['caja','De la caja / sin aporte']]);
+          openM(makeModal('Editar gasto', function(body) {
+            addFg(body,'Descripci\xF3n',mkInput('jge-desc','text',g.descripcion||''));
+            mkRow2(body,mkFg('Importe ($)',mkInput('jge-imp','number',String(g.importe))),mkFg('Fecha',mkInput('jge-fec','date',String(g.fecha||'').slice(0,10))));
+            addFg(body,'\xBFQui\xE9n lo pag\xF3?', mkSelect('jge-quien', opts, pg ? pg.participante_id : 'caja'));
+            body.appendChild(el('div',{style:'font-size:11px;color:#94a3b8;line-height:1.4'},'Si lo pag\xF3 una persona, el importe es su aporte. Si sali\xF3 de la caja, no hay aporte asociado. Al guardar se actualizan el gasto y su aporte.'));
+          }, function(foot) {
+            foot.appendChild(cancelBtn()); var ok=el('button',{class:'btn btnp'},'Guardar');
+            ok.onclick=function(){
+              var desc=gv('jge-desc').trim(); if(!desc){alert('Descripci\xF3n obligatoria');return;}
+              var imp=Number(gv('jge-imp')||0); if(!imp){alert('Ingres\xE1 el importe');return;}
+              var quien=gv('jge-quien'), fec=gv('jge-fec'); ok.disabled=true;
+              dbUpd('panel_juntada_gastos', g.id, {descripcion:desc, importe:imp, fecha:fec}).then(function(){
+                g.descripcion=desc; g.importe=imp; g.fecha=fec;
+                if (quien==='caja') {
+                  if (!pg) return;
+                  return sbFetch('panel_juntada_pagos?id=eq.'+pg.id,{method:'DELETE',headers:{'Prefer':'return=minimal'}}).then(function(){ juntadaPagos=juntadaPagos.filter(function(x){ return x.id!==pg.id; }); });
+                }
+                var datos = {participante_id:quien, importe:imp, fecha:fec, descripcion:'Gasto: '+desc};
+                if (pg) return dbUpd('panel_juntada_pagos', pg.id, datos).then(function(){ pg.participante_id=quien; pg.importe=imp; pg.fecha=fec; pg.descripcion=datos.descripcion; });
+                datos.tipo='aporte'; datos.gasto_id=g.id;
+                return dbIns('panel_juntada_pagos', datos).then(function(rp){ if (rp && rp[0]) juntadaPagos.push(rp[0]); });
+              }).then(function(){ closeM(); renderJuntada(); }).catch(function(e){ alert('Error: '+e.message); ok.disabled=false; });
+            };
             foot.appendChild(ok);
           }));
         }
