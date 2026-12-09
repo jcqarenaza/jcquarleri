@@ -5481,7 +5481,7 @@ function vFinanzas() {
               if (cs) {
                 var monN = this.value === 'USD' ? 'USD' : 'ARS';
                 var defN = monN==='USD' ? (cuentaUsdPF()||'') : cuentaDefaultIngresoPF();
-                var nuevo = selCuentaPF('epf-cuenta', defN, monN);
+                var nuevo = selCuentaPF('epf-cuenta', defN, g.categoria==='Tarjetas' ? null : monN);
                 cs.innerHTML = nuevo.innerHTML; cs.value = nuevo.value;
               }
             };
@@ -5492,7 +5492,19 @@ function vFinanzas() {
             mkFg('Fecha', mkInput('epf-fecha','date',new Date().toISOString().slice(0,10)))
           );
           addFg(body, 'Nota (opcional)', mkInput('epf-notas','text','','ej: primera entrega, efectivo'));
-          if (cuentasPF.length) addFg(body, '¿De qué cuenta sale?', selCuentaPF('epf-cuenta', (inicial==='USD' && !hayARS ? (cuentaUsdPF()||cuentaDefaultIngresoPF()) : cuentaDefaultIngresoPF()), inicial==='USD' ? 'USD' : 'ARS'));
+          if (cuentasPF.length) {
+            addFg(body, '¿De qué cuenta sale?'+(g.categoria==='Tarjetas' ? ' (pesos o dólares)' : ''), selCuentaPF('epf-cuenta', (inicial==='USD' && !hayARS ? (cuentaUsdPF()||cuentaDefaultIngresoPF()) : cuentaDefaultIngresoPF()), g.categoria==='Tarjetas' ? null : (inicial==='USD' ? 'USD' : 'ARS')));
+            // Si la cuenta es de otra moneda que la entrega, avisa cuanto se descuenta (al dolar de hoy)
+            var eqBox = el('div',{style:'font-size:11px;color:#0C6FA3;margin:-4px 0 8px;min-height:14px'});
+            body.appendChild(eqBox);
+            var pintarEq = function(){
+              var ca = cuentasPF.find(function(x){ return x.id===gv('epf-cuenta'); }), mn = monedaSel(), mt = Number(gv('epf-monto')||0);
+              eqBox.textContent = '';
+              if (ca && ca.moneda!==mn && mt>0) eqBox.textContent = mn==='ARS' ? 'Se descuentan USD '+(Math.round(mt/tcUSD*100)/100)+' de esa cuenta (dólar a '+fmt(tcUSD)+')' : 'Se descuentan '+fmt(Math.round(mt*tcUSD))+' de esa cuenta (dólar a '+fmt(tcUSD)+')';
+            };
+            body.addEventListener('change', pintarEq); body.addEventListener('input', pintarEq);
+            setTimeout(pintarEq, 0);
+          }
         }, function(foot) {
           foot.appendChild(cancelBtn());
           var ok = el('button',{class:'btn btnp'},'Registrar entrega');
@@ -5515,6 +5527,8 @@ function vFinanzas() {
             if (mon==='USD') rowIns.moneda = 'USD'; // las ARS no mandan moneda (default ARS)
             dbIns('panel_pf_entregas', rowIns)
             .then(function(rows){
+              var caE = ctaE ? cuentasPF.find(function(x){ return x.id===ctaE; }) : null;
+              if (caE && caE.moneda!==mon && rows && rows[0] && rows[0].id) { tcEntregaPF[rows[0].id] = tcUSD; guardarTcEntregaPF().catch(function(e3){ alert('No se pudo guardar el dólar de la entrega: '+e3.message); }); }
               g._entregas = (g._entregas||[]).concat(rows && rows[0] ? [rows[0]] : [{monto:monto,fecha:fecha,moneda:(mon==='USD'?'USD':undefined)}]);
               // Pagado al cubrir TODAS las monedas del gasto
               var completo = (!hayARS || entregadoPF(g) >= Number(g.monto||0) - 0.01) && (!hayUSD || entregadoUSDPF(g) >= usdTotalPF(g) - 0.01);
@@ -7220,6 +7234,20 @@ function vFinanzas() {
     // Cuentas/tarjetas inactivas: siguen en la lista con su saldo, pero no se ofrecen al elegir de que cuenta sale o entra un pago
     var cuentasInactivasPF = (function(){ var r = (config||[]).find(function(c){ return c.clave==='pf_cuentas_inactivas'; }); if (!r) return []; try { var v = JSON.parse(r.valor); return Array.isArray(v) ? v : []; } catch(e) { return []; } })();
     function cuentaInactivaPF(c) { return cuentasInactivasPF.indexOf(c.id) >= 0; }
+    // Entregas pagadas desde una cuenta de otra moneda (ej: gasto en pesos pagado con dolares): se guarda el dolar de ese dia para que el descuento de la cuenta no cambie con el tiempo
+    var tcEntregaPF = (function(){ var r = (config||[]).find(function(c){ return c.clave==='pf_tc_entrega'; }); if (!r) return {}; try { var v = JSON.parse(r.valor); return (v && typeof v==='object') ? v : {}; } catch(e) { return {}; } })();
+    function guardarTcEntregaPF() {
+      var val = JSON.stringify(tcEntregaPF);
+      return sbFetch('panel_config?on_conflict=clave', {method:'POST', body:{clave:'pf_tc_entrega', valor:val}, prefer:'resolution=merge-duplicates,return=minimal'}).then(function(){
+        var r = (config||[]).find(function(c){ return c.clave==='pf_tc_entrega'; }); if (r) r.valor = val; else config.push({clave:'pf_tc_entrega', valor:val});
+      });
+    }
+    function montoEntregaEnCuentaPF(e, c) {
+      var mon = e.moneda==='USD' ? 'USD' : 'ARS', m = Number(e.monto||0);
+      if (mon===c.moneda) return m;
+      var tc = Number(e.id && tcEntregaPF[e.id]) || tcUSD;
+      return mon==='USD' ? m*tc : m/tc;
+    }
     function guardarCuentasInactivasPF() {
       var val = JSON.stringify(cuentasInactivasPF);
       return sbFetch('panel_config?on_conflict=clave', {method:'POST', body:{clave:'pf_cuentas_inactivas', valor:val}, prefer:'resolution=merge-duplicates,return=minimal'}).then(function(){
@@ -7255,7 +7283,7 @@ function vFinanzas() {
       }
       gastosPF.forEach(function(g){
         if (g.pagado && g.cuenta_id===c.id && g.pagado_at && post(new Date(g.pagado_at).getTime())) { var a = montoGastoEnCuentaPF(g, c); if (a > 0) out.push({t:new Date(g.pagado_at).getTime(), monto:-a, det:'Pago: '+(g.concepto||'')}); }
-        (g._entregas||[]).forEach(function(e){ if (e.cuenta_id===c.id && e.created_at && post(new Date(e.created_at).getTime())) out.push({t:new Date(e.created_at).getTime(), monto:-convPF(Number(e.monto||0), e.moneda==='USD'?'USD':'ARS', c.moneda), det:'Entrega: '+(g.concepto||'')}); });
+        (g._entregas||[]).forEach(function(e){ if (e.cuenta_id===c.id && e.created_at && post(new Date(e.created_at).getTime())) out.push({t:new Date(e.created_at).getTime(), monto:-montoEntregaEnCuentaPF(e, c), det:'Entrega: '+(g.concepto||'')}); });
       });
       [['Gasto del negocio', R.pagoGastos], ['Gasto personal fijo', R.pagoGastosPers]].forEach(function(par){
         (par[1]||[]).forEach(function(p){
