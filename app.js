@@ -6944,6 +6944,7 @@ function vFinanzas() {
           if (c.reservada) rot = c.nombre+' · reservada (no disponible)';
           else if (c.nombre!==g.k && c.tipo!=='tarjeta' && !/^dólares$/i.test(c.nombre)) rot += ' · '+c.nombre;
           if (c.ingreso_default) rot += ' · recibe cobros';
+          if (cuentaInactivaPF(c)) { rot += ' · inactiva (no aparece al elegir cuenta)'; fila.style.opacity = '.6'; }
           izq.appendChild(el('div',{style:'font-size:12px;color:#64748B'}, rot));
           izq.appendChild(el('div',{style:'font-size:16px;font-weight:700;color:'+(sa<0?'#A32D2D':(c.reservada?'#854F0B':'#1a2e4a'))}, usd ? 'USD '+(Math.round(sa*100)/100) : fmt(Math.round(sa))));
           if (usd) izq.appendChild(el('div',{style:'font-size:10px;color:#0C6FA3;font-weight:500'}, '≈ '+fmt(eqHoyPF(sa))+' al dólar de hoy'));
@@ -6954,7 +6955,9 @@ function vFinanzas() {
           var bAj = el('button',{class:'btn btnsm'},'Ajustar'); var bDet = el('button',{class:'btn btnsm',style:'margin-left:4px'},'Movimientos'); var bX = el('button',{class:'btn btnsm',style:'margin-left:4px;background:#FCEBEB;border-color:#FCEBEB;color:#A32D2D'},'×');
           bAj.onclick = function(){ mAjustarCuentaPF(c); }; bDet.onclick = function(){ mMovimientosCuentaPF(c); };
           bX.onclick = function(){ if (!confirm('Quitar la cuenta "'+etiqCtaPF(c)+'"? Los pagos ya cargados no se borran.')) return; dbUpd('panel_pf_cuentas', c.id, {activa:false}).then(function(){ cuentasPF.splice(cuentasPF.indexOf(c),1); renderAll(); }); };
-          td.appendChild(bRes); td.appendChild(bAj); td.appendChild(bDet); td.appendChild(bX); fila.appendChild(td); cuerpo.appendChild(fila);
+          var bIna = el('button',{class:'btn btnsm',style:'margin-right:4px'}, cuentaInactivaPF(c) ? 'Activar' : 'Inactivar');
+          bIna.onclick = function(){ var k = cuentasInactivasPF.indexOf(c.id); if (k>=0) cuentasInactivasPF.splice(k,1); else cuentasInactivasPF.push(c.id); bIna.disabled = true; guardarCuentasInactivasPF().then(function(){ renderAll(); }).catch(function(e){ bIna.disabled = false; alert('No se pudo guardar: '+e.message); }); };
+          td.appendChild(bIna); td.appendChild(bRes); td.appendChild(bAj); td.appendChild(bDet); td.appendChild(bX); fila.appendChild(td); cuerpo.appendChild(fila);
         });
         box.appendChild(card);
       });
@@ -7177,6 +7180,15 @@ function vFinanzas() {
 
     // ---- CUENTAS: cada cuenta arranca con un saldo base (con hora) y se mueve con los pagos, ingresos y movimientos posteriores ----
     var cuentasPF = (R.cuentasPF||[]), movimientosPF = (R.movimientosPF||[]), pagosCobroPF = (R.pagosCobroPF||[]);
+    // Cuentas/tarjetas inactivas: siguen en la lista con su saldo, pero no se ofrecen al elegir de que cuenta sale o entra un pago
+    var cuentasInactivasPF = (function(){ var r = (config||[]).find(function(c){ return c.clave==='pf_cuentas_inactivas'; }); if (!r) return []; try { var v = JSON.parse(r.valor); return Array.isArray(v) ? v : []; } catch(e) { return []; } })();
+    function cuentaInactivaPF(c) { return cuentasInactivasPF.indexOf(c.id) >= 0; }
+    function guardarCuentasInactivasPF() {
+      var val = JSON.stringify(cuentasInactivasPF);
+      return sbFetch('panel_config?on_conflict=clave', {method:'POST', body:{clave:'pf_cuentas_inactivas', valor:val}, prefer:'resolution=merge-duplicates,return=minimal'}).then(function(){
+        var r = (config||[]).find(function(c){ return c.clave==='pf_cuentas_inactivas'; }); if (r) r.valor = val; else config.push({clave:'pf_cuentas_inactivas', valor:val});
+      });
+    }
     function fechaLocalPF(ts) { var d = new Date(ts); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
     function convPF(monto, de, a) { de = de||'ARS'; a = a||'ARS'; if (de===a) return monto; return de==='USD' ? monto*tcUSD : monto/tcUSD; }
     function montoGastoEnCuentaPF(g, c) {
@@ -7264,7 +7276,7 @@ function vFinanzas() {
     // mon ('USD' | 'ARS'): muestra solo las cuentas de esa moneda (un pago en dólares no ofrece cuentas en pesos y viceversa)
     function cuentasPorMonPF(mon) { return mon ? cuentasPF.filter(function(c){ return (mon==='USD') === (c.moneda==='USD'); }) : cuentasPF; }
     function selCuentaPF(id, def, mon) {
-      var lista = cuentasPorMonPF(mon);
+      var lista = cuentasPorMonPF(mon).filter(function(c){ return !cuentaInactivaPF(c) || c.id===def; });
       if (def && !lista.some(function(c){ return c.id===def; })) def = '';
       return mkSelect(id, [['','(sin asignar)']].concat(lista.map(function(c){ return [c.id, etiqCtaPF(c)]; })), def||'');
     }
