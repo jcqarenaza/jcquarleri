@@ -7697,6 +7697,126 @@ function vFinanzas() {
     function guardarLiqJ() {
       return sbFetch('panel_config?on_conflict=clave', {method:'POST', body:{clave:'juntada_liq', valor:JSON.stringify(liqJ)}, prefer:'resolution=merge-duplicates,return=minimal'});
     }
+    // ---- CIERRE / ARCHIVO DE JUNTADA (se guarda una foto en panel_config y se limpia para la siguiente) ----
+    function tituloJuntadaJ() { var r = (config||[]).find(function(c){ return c.clave==='juntada_titulo'; }); return (r && r.valor) ? String(r.valor) : 'San Rafael 2026'; }
+    function guardarConfigJ(clave, valor) {
+      return sbFetch('panel_config?on_conflict=clave', {method:'POST', body:{clave:clave, valor:valor}, prefer:'resolution=merge-duplicates,return=minimal'}).then(function(){
+        var r = (config||[]).find(function(c){ return c.clave===clave; }); if (r) r.valor = valor; else config.push({clave:clave, valor:valor});
+      });
+    }
+    function cierresJuntadaJ() {
+      var out = [];
+      (config||[]).forEach(function(c){ if (/^juntada_cierre_/.test(c.clave)) { try { var o = JSON.parse(c.valor); if (o) { o._clave = c.clave; out.push(o); } } catch(e) {} } });
+      return out.sort(function(a,b){ return String(b.cerrada).localeCompare(String(a.cerrada)); });
+    }
+    function mCerrarJuntada() {
+      var cfg = {casa_pp:(liqJ.casa_pp!=null?liqJ.casa_pp:65000), solos:(liqJ.solos||[]).slice(), casa_g:Array.isArray(liqJ.casa_g)?liqJ.casa_g.slice():[]};
+      var r = calcLiquidacionJ(cfg);
+      var aportes = juntadaPagos.reduce(function(a,p){ return a+Number(p.importe||0); },0);
+      var gastosT = juntadaGastos.filter(function(g){ return g.tipo!=='interes_mp'; }).reduce(function(a,g){ return a+Number(g.importe||0); },0);
+      var tituloAct = tituloJuntadaJ();
+      var proxSug = tituloAct.replace(/(\d{4})\s*$/, function(m,y){ return String(Number(y)+1); });
+      openM(makeModal('🔒 Cerrar juntada', function(body) {
+        body.appendChild(el('div',{style:'font-size:13px;color:#1a2e4a;line-height:1.6;margin-bottom:10px'},'Se guarda una copia completa de esta juntada (participantes, aportes, gastos, liquidación y transferencias) para consultarla después en "Anteriores". Después se vacían los aportes y los gastos, y se pone la casa en $0. Los participantes se conservan.'));
+        var sum = el('div',{style:'background:#F6F9FC;border-radius:12px;padding:10px 12px;font-size:12px;color:#1a2e4a;line-height:1.7;margin-bottom:10px'});
+        sum.appendChild(document.createTextNode('Aportes: '+fmt(aportes)+' · Gastos: '+fmt(gastosT)+' · Caja: '+fmt(aportes-gastosT)));
+        sum.appendChild(document.createElement('br'));
+        sum.appendChild(document.createTextNode(juntadaPagos.length+' aportes · '+juntadaGastos.length+' gastos · '+r.trans.length+' transferencias en la liquidación actual'));
+        body.appendChild(sum);
+        addFg(body,'Nombre de esta juntada (queda archivada)',mkInput('jc-nom','text',tituloAct));
+        addFg(body,'Nombre de la próxima juntada',mkInput('jc-prox','text',proxSug));
+        addFg(body,'Para confirmar escribí CERRAR',mkInput('jc-conf','text',''));
+      }, function(foot) {
+        foot.appendChild(cancelBtn());
+        var ok = el('button',{class:'btn btnp'},'Archivar y limpiar');
+        ok.onclick = function(){
+          var nom = gv('jc-nom').trim(), prox = gv('jc-prox').trim();
+          if (!nom) { alert('Poné un nombre para archivar'); return; }
+          if (gv('jc-conf').trim().toUpperCase() !== 'CERRAR') { alert('Para confirmar escribí CERRAR'); return; }
+          var slug = nom.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || 'juntada';
+          var clave = 'juntada_cierre_'+slug;
+          if ((config||[]).some(function(c){ return c.clave===clave; })) { alert('Ya hay una juntada archivada con ese nombre. Cambiá el nombre.'); return; }
+          var porId = {}; juntadaParticipantes.forEach(function(p){ porId[p.id] = p.nombre; });
+          var snap = {version:1, nombre:nom, cerrada:new Date().toISOString(), config:cfg,
+            participantes:juntadaParticipantes, pagos:juntadaPagos, gastos:juntadaGastos,
+            resultado:{ajuste:r.ajuste, totCasa:r.totCasa, totCom:r.totCom, cuotaCom:r.cuotaCom, nCom:r.nCom, nAct:r.nAct, plataNoVan:r.plataNoVan,
+              filas:r.filas.map(function(f){ return {id:f.p.id, nombre:f.p.nombre, aporte:f.aporte, casa:f.casa, comunes:f.comunes, saldo:f.saldo}; }),
+              trans:r.trans.map(function(t){ return {de:t.de.nombre, a:t.a.nombre, monto:t.monto}; })}};
+          var nPagos = juntadaPagos.length, nGastos = juntadaGastos.length;
+          ok.disabled = true; ok.textContent = 'Guardando...';
+          guardarConfigJ(clave, JSON.stringify(snap)).then(function(){
+            return sbFetch('panel_config?clave=eq.'+encodeURIComponent(clave)+'&select=valor');
+          }).then(function(rows){
+            var chk = null; try { chk = JSON.parse(rows[0].valor); } catch(e) {}
+            if (!chk || !chk.pagos || chk.pagos.length!==nPagos || !chk.gastos || chk.gastos.length!==nGastos) throw new Error('No se pudo verificar la copia, no se borró nada');
+            ok.textContent = 'Limpiando...';
+            return sbFetch('panel_juntada_pagos?id=not.is.null', {method:'DELETE', prefer:'return=minimal'});
+          }).then(function(){
+            return sbFetch('panel_juntada_gastos?id=not.is.null', {method:'DELETE', prefer:'return=minimal'});
+          }).then(function(){
+            juntadaPagos = []; juntadaGastos = [];
+            liqJ = {casa_pp:0, solos:[], casa_g:[]};
+            return guardarLiqJ();
+          }).then(function(){
+            return guardarConfigJ('juntada_titulo', prox || nom);
+          }).then(function(){ closeM(); renderJuntada(); alert('Listo: "'+nom+'" quedó archivada. Podés verla en "Anteriores".'); })
+          .catch(function(e){ ok.disabled = false; ok.textContent = 'Archivar y limpiar'; alert('Error: '+e.message); renderJuntada(); });
+        };
+        foot.appendChild(ok);
+      }));
+    }
+    function mJuntadasAnteriores() {
+      var lista = cierresJuntadaJ();
+      openM(makeModal('📁 Juntadas anteriores', function(body) {
+        if (!lista.length) { body.appendChild(el('div',{class:'emp'},'Todavía no hay juntadas archivadas')); return; }
+        lista.forEach(function(c){
+          var tot = (c.pagos||[]).reduce(function(a,p){ return a+Number(p.importe||0); },0);
+          var gst = (c.gastos||[]).filter(function(g){ return g.tipo!=='interes_mp'; }).reduce(function(a,g){ return a+Number(g.importe||0); },0);
+          var row = el('div',{style:'display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #E2E8F0;border-radius:14px;margin-bottom:8px;flex-wrap:wrap'});
+          var inf = el('div',{style:'flex:1;min-width:160px'});
+          inf.appendChild(el('div',{style:'font-weight:700;color:#1a2e4a'}, c.nombre||'Juntada'));
+          inf.appendChild(el('div',{style:'font-size:11px;color:#64748B'}, 'Cerrada el '+fdate(c.cerrada)+' · aportes '+fmt(tot)+' · gastos '+fmt(gst)));
+          row.appendChild(inf);
+          var bv = el('button',{class:'btn btnsm'},'Ver'); bv.onclick = function(){ mVerCierreJuntada(c); };
+          row.appendChild(bv); body.appendChild(row);
+        });
+      }, function(foot) { var b = el('button',{class:'btn'},'Cerrar'); b.onclick = closeM; foot.appendChild(b); }));
+    }
+    function mVerCierreJuntada(c) {
+      var res = c.resultado || {}; var trans = res.trans || []; var filas = (res.filas||[]).slice().sort(function(a,b){ return a.saldo-b.saldo; });
+      var texto = trans.map(function(t){ return t.de+' le transfiere '+fmt(t.monto)+' a '+t.a; }).join('\n');
+      openM(makeModal('📁 '+(c.nombre||'Juntada'), function(body) {
+        var gst = (c.gastos||[]).filter(function(g){ return g.tipo!=='interes_mp'; });
+        var tot = (c.pagos||[]).reduce(function(a,p){ return a+Number(p.importe||0); },0);
+        var gt = gst.reduce(function(a,g){ return a+Number(g.importe||0); },0);
+        body.appendChild(el('div',{style:'font-size:12px;color:#64748B;margin-bottom:10px'},'Cerrada el '+fdate(c.cerrada)+' · Aportes '+fmt(tot)+' · Gastos '+fmt(gt)+' · Casa por persona '+fmt((c.config||{}).casa_pp||0)));
+        var hT = el('div',{style:'display:flex;align-items:center;justify-content:space-between;margin:4px 0 8px'});
+        hT.appendChild(el('div',{style:'font-size:13px;font-weight:700;color:#1a2e4a'},'Transferencias'));
+        var bc = el('button',{class:'btn btnsm'},'Copiar lista');
+        bc.onclick = function(){ try { navigator.clipboard.writeText(texto || 'Sin transferencias'); bc.textContent = 'Copiado'; } catch(e) { alert(texto || 'Sin transferencias'); } };
+        hT.appendChild(bc); body.appendChild(hT);
+        if (!trans.length) body.appendChild(el('div',{style:'font-size:12px;color:#64748B;padding:6px 2px'},'Sin transferencias'));
+        trans.forEach(function(t){
+          var row = el('div',{style:'display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:12px;background:#F6F9FC;margin-bottom:4px;font-size:13px;flex-wrap:wrap'});
+          row.appendChild(el('span',{style:'font-weight:600;color:#A32D2D'}, t.de)); row.appendChild(el('span',{style:'color:#94a3b8'},'→'));
+          row.appendChild(el('span',{style:'font-weight:600;color:#3D8A32;flex:1'}, t.a)); row.appendChild(el('b',{style:'color:#1a2e4a'}, fmt(t.monto)));
+          body.appendChild(row);
+        });
+        body.appendChild(el('div',{style:'font-size:13px;font-weight:700;color:#1a2e4a;margin:14px 0 6px'},'Saldo por persona'));
+        var tb = el('table',{class:'tbl',style:'font-size:12px;margin:0'});
+        tb.appendChild(elH('thead',{},'<tr><th>Persona</th><th style="text-align:right">Puso</th><th style="text-align:right">Saldo</th></tr>'));
+        var tbd = el('tbody');
+        filas.forEach(function(f){ var tr = el('tr',{}); tr.appendChild(el('td',{},f.nombre)); tr.appendChild(el('td',{style:'text-align:right'},fmt(Math.round(f.aporte))));
+          tr.appendChild(el('td',{style:'text-align:right;font-weight:600;color:'+(f.saldo<-0.5?'#A32D2D':(f.saldo>0.5?'#3D8A32':'#64748B'))}, f.saldo<-0.5 ? 'Debe '+fmt(Math.round(-f.saldo)) : (f.saldo>0.5 ? 'A favor '+fmt(Math.round(f.saldo)) : 'Parejo'))); tbd.appendChild(tr); });
+        tb.appendChild(tbd); body.appendChild(tb);
+        body.appendChild(el('div',{style:'font-size:13px;font-weight:700;color:#1a2e4a;margin:14px 0 6px'},'Gastos'));
+        var tg = el('table',{class:'tbl',style:'font-size:12px;margin:0'}); var tgb = el('tbody');
+        gst.sort(function(a,b){ return String(a.fecha).localeCompare(String(b.fecha)); }).forEach(function(g){
+          var pg = (c.pagos||[]).filter(function(x){ return x.gasto_id===g.id; })[0]; var pa = pg ? (c.participantes||[]).filter(function(p){ return p.id===pg.participante_id; })[0] : null;
+          var tr = el('tr',{}); tr.appendChild(el('td',{},g.descripcion||'')); tr.appendChild(el('td',{style:'color:#64748B'},fdate(g.fecha))); tr.appendChild(el('td',{style:'color:#64748B'},pa?pa.nombre:'Caja')); tr.appendChild(el('td',{style:'text-align:right'},fmt(g.importe))); tgb.appendChild(tr); });
+        tg.appendChild(tgb); body.appendChild(tg);
+      }, function(foot) { var b = el('button',{class:'btn'},'Volver'); b.onclick = mJuntadasAnteriores; foot.appendChild(b); }));
+    }
     function esGastoCasaJ(g, cfg) { var c = cfg.casa_g; if (Array.isArray(c)) return c.indexOf(g.id) >= 0; return /casa|aloja/i.test(g.descripcion||''); }
     // cfg: {casa_pp, solos:[ids de activos que no comparten gastos comunes], casa_g:[ids de gastos que son de la casa]}
     function calcLiquidacionJ(cfg) {
@@ -7852,14 +7972,14 @@ function vFinanzas() {
       var collapsed = _juntadaCollapsed;
       var sec = el('div', {id:'juntada-section'});
         var sh2 = el('div', {class:'sh', style:'display:flex;justify-content:space-between;align-items:center'});
-        sh2.appendChild(el('span', {class:'st'}, '\uD83C\uDFB2 Juntada \u2014 San Rafael 2026'));
+        sh2.appendChild(el('span', {class:'st'}, '\uD83C\uDFB2 Juntada \u2014 '+tituloJuntadaJ()));
         var btnNP = el('button',{class:'btn btnsm'},'+ Participante');
         btnNP.onclick = mNuevoParticipante2;
         var btnPrJ = el('button',{class:'btn btnsm',style:'margin-right:6px'},'\uD83D\uDDA8 Imprimir');
         btnPrJ.onclick = mImprimirJuntada;
         var btnLiqJ = el('button',{class:'btn btnsm',style:'margin-right:6px'},'\u2696 Liquidar');
         btnLiqJ.onclick = mLiquidacionJuntada;
-        var hdrBtnsJ = el('span',{}); hdrBtnsJ.appendChild(btnLiqJ); hdrBtnsJ.appendChild(btnPrJ); hdrBtnsJ.appendChild(btnNP);
+        var btnAntJ = el('button',{class:'btn btnsm',style:'margin-right:6px'},'\uD83D\uDCC1 Anteriores'); btnAntJ.onclick = mJuntadasAnteriores; var btnCierreJ = el('button',{class:'btn btnsm',style:'margin-right:6px'},'\uD83D\uDD12 Cerrar'); btnCierreJ.onclick = mCerrarJuntada; var hdrBtnsJ = el('span',{}); hdrBtnsJ.appendChild(btnCierreJ); hdrBtnsJ.appendChild(btnAntJ); hdrBtnsJ.appendChild(btnLiqJ); hdrBtnsJ.appendChild(btnPrJ); hdrBtnsJ.appendChild(btnNP);
         sh2.appendChild(hdrBtnsJ);
         sec.appendChild(sh2);
         var totalAportado2 = juntadaPagos.reduce(function(s,p){ return s+Number(p.importe); },0);
@@ -8065,7 +8185,7 @@ function vFinanzas() {
             gastosL.forEach(function(g){ gastosHtml += '<tr><td class="f">'+fdate(g.fecha)+'</td><td class="d">'+esc(g.descripcion||'')+'</td><td class="r" style="color:#A32D2D">'+fmt(g.importe)+'</td></tr>'; });
             gastosHtml += '</tbody></table><div class="pt" style="background:#FFF5F5;color:#A32D2D;border-top-color:#FECACA"><span>Total gastado</span><span>'+fmt(gastado)+'</span></div></div>';
           }
-          var html = '<!doctype html><html><head><meta charset="utf-8"><title>Juntada - San Rafael 2026</title><style>'
+          var html = '<!doctype html><html><head><meta charset="utf-8"><title>Juntada - '+esc(tituloJuntadaJ())+'</title><style>'
             + '@page{size:A4;margin:10mm}'
             + '*{box-sizing:border-box}'
             + 'body{font-family:Arial,Helvetica,sans-serif;background:#fff;color:#1a2e4a;margin:0;padding:10mm;font-size:10.5px;line-height:1.25;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
@@ -8086,7 +8206,7 @@ function vFinanzas() {
             + (parts.length<=1 ? '.cols{column-count:1}' : '')
             + '</style></head><body>'
             + '<div class="np"><button onclick="window.print()" style="padding:6px 14px;cursor:pointer">Imprimir / PDF</button></div>'
-            + '<div class="top"><h1>🎲 Juntada — San Rafael 2026</h1><div class="sub">'+periodo+'<br>Emitido '+fdate(new Date().toISOString())+'</div></div>'
+            + '<div class="top"><h1>🎲 Juntada — '+esc(tituloJuntadaJ())+'</h1><div class="sub">'+periodo+'<br>Emitido '+fdate(new Date().toISOString())+'</div></div>'
             + '<div class="kp">'+kpis+'</div>'
             + '<div class="cols">'+bloques+gastosHtml+'</div>'
             + '</body></html>';
