@@ -6816,7 +6816,7 @@ function vFinanzas() {
         var bImpTj = el('button',{class:'btn btnsm'},'📄 Importar resumen'); bImpTj.onclick = function(){ mImportarResumenTjPF(c); }; cab2.appendChild(bImpTj);
         box.appendChild(cab2);
         var tw = el('div',{style:'overflow-x:auto'}), tb = el('table',{class:'tbl',style:'font-size:12px'});
-        tb.appendChild(elH('thead',{},'<tr><th>Ciclo</th><th style="text-align:right">Consumo cargado</th><th style="text-align:right">Pagos a la tarjeta</th><th style="text-align:right">Resumen real</th><th style="text-align:right">Diferencia</th></tr>'));
+        tb.appendChild(elH('thead',{},'<tr><th>Ciclo</th><th style="text-align:right">Consumo cargado</th><th style="text-align:right">Pagos a la tarjeta</th><th style="text-align:right">Resumen real</th><th style="text-align:right">M\u00ednimo</th><th style="text-align:right">Diferencia</th></tr>'));
         var tbd = el('tbody');
         keys.forEach(function(k){
           var x = mp[k] || {cons:0, pag:0}, real = (resumenesTjPF[c.id]||{})[k];
@@ -6836,6 +6836,14 @@ function vFinanzas() {
           var td = el('td',{style:'text-align:right'}), inp = el('input',{type:'number',value:real||'',placeholder:'total resumen',style:'width:110px;padding:4px 6px;border:1px solid #CBD5E1;border-radius:6px;text-align:right;font-size:12px'});
           inp.onchange = function(){ guardarResumenTjPF(c.id, k, Number(inp.value||0)).then(function(){ renderAll(); }); };
           td.appendChild(inp); tr.appendChild(td);
+          // Minimo del resumen: se guarda en el gasto de tarjeta sin pagar de ese ciclo (el mismo que usa el asesor)
+          var tdMin = el('td',{style:'text-align:right'}), gMinT = gastoTarjetaDeResumenPF(c, vencFechaTjPF(c,k));
+          if (gMinT) {
+            var inpMin = el('input',{type:'number',value:minimosTjPF[gMinT.id]||'',placeholder:'m\u00ednimo',style:'width:90px;padding:4px 6px;border:1px solid #CBD5E1;border-radius:6px;text-align:right;font-size:12px'});
+            inpMin.onchange = function(){ guardarMinimoTjPF(gMinT.id, Number(inpMin.value||0)).then(function(){ renderAll(); }); };
+            tdMin.appendChild(inpMin);
+          } else tdMin.appendChild(el('span',{style:'color:#94a3b8',title:'No hay un gasto de esta tarjeta sin pagar para este ciclo'},'\u2014'));
+          tr.appendChild(tdMin);
           var dif = real ? real - x.cons : null;
           // Tolerancia: hasta $50.000 en tarjetas en pesos (USD 50 en las de dólares) (gastos propios de la tarjeta: intereses, impuestos, seguros) se da por OK
           var tolTj = c.moneda==='USD' ? 50 : 50000, difOk = dif!==null && Math.abs(dif) <= tolTj;
@@ -7028,17 +7036,28 @@ function vFinanzas() {
         var dl = el('datalist',{id:'nc-insts'}); insts.forEach(function(k){ dl.appendChild(el('option',{value:k})); }); body.appendChild(dl);
         var inpI = mkInput('nc-inst','text','','Ej: Mercado Pago, Santander'); inpI.setAttribute('list','nc-insts');
         addFg(body, 'Banco / billetera', inpI);
-        addFg(body, 'Tipo', mkSelect('nc-tipo',[['normal','Cuenta normal (disponible)'],['reserva','Reserva / inversión / plazo fijo (no disponible)']],'normal'));
-        addFg(body, 'Nombre (solo para reservas, ej: Plazo fijo, Reserva auto)', mkInput('nc-nom','text','','Ej: Plazo fijo'));
+        addFg(body, 'Tipo', mkSelect('nc-tipo',[['normal','Cuenta normal (disponible)'],['reserva','Reserva / inversión / plazo fijo (no disponible)'],['tarjeta','Tarjeta de crédito (no es plata disponible)']],'normal'));
+        addFg(body, 'Nombre (reservas y tarjetas, ej: Plazo fijo, Visa BNA)', mkInput('nc-nom','text','','Ej: Plazo fijo / Visa BNA'));
         mkRow2(body, mkFg('Moneda', mkSelect('nc-mon',[['ARS','Pesos'],['USD','Dólares']],'ARS')), mkFg('Saldo de hoy', mkInput('nc-sal','number','0')));
-        body.appendChild(el('div',{style:'font-size:11px;color:#64748B;line-height:1.5'},'Una reserva no cuenta como plata disponible ni cubre pagos. Para llenarla usá "Mover plata"; para sumar intereses usá "Ajustar".'));
+        body.appendChild(el('div',{style:'font-size:11px;color:#64748B;line-height:1.5'},'Una reserva no cuenta como plata disponible ni cubre pagos. Para llenarla usá "Mover plata"; para sumar intereses usá "Ajustar". Una tarjeta aparece en "Tarjetas por ciclo"; si la creás inactiva, no se ofrece al elegir con qué pagás. Para que se vinculen los pagos, ponele el mismo nombre que el gasto (ej: Visa BNA).'));
+        var lbIna = el('label',{style:'display:flex;align-items:center;gap:8px;font-size:13px;margin-top:10px;cursor:pointer'});
+        var cbIna = el('input',{type:'checkbox',id:'nc-inact'}); lbIna.appendChild(cbIna); lbIna.appendChild(document.createTextNode('Crearla inactiva (no se ofrece al elegir cuenta de pago)'));
+        body.appendChild(lbIna);
       }, function(foot) {
         foot.appendChild(cancelBtn());
         var ok = el('button',{class:'btn btnp'},'Crear');
         ok.onclick = function() {
-          var inst = gv('nc-inst').trim(); if (!inst) { alert('Poné el banco o billetera'); return; }
+          var esTj = gv('nc-tipo')==='tarjeta', inst = esTj ? 'Tarjetas' : gv('nc-inst').trim();
+          if (!esTj && !inst) { alert('Poné el banco o billetera'); return; }
+          if (esTj && !gv('nc-nom').trim()) { alert('Poné el nombre de la tarjeta (ej: Visa BNA)'); return; }
           var res = gv('nc-tipo')==='reserva', nom = gv('nc-nom').trim() || (res ? 'Reserva' : inst);
-          dbIns('panel_pf_cuentas', {nombre:nom, institucion:inst, moneda:gv('nc-mon'), reservada:res, saldo_inicial:Number(gv('nc-sal')||0), orden:cuentasPF.length+1}).then(function(r){ if (r&&r[0]) cuentasPF.push(r[0]); closeM(); renderAll(); }).catch(function(e){ alert('Error: '+e.message); });
+          var fila = {nombre:nom, institucion:inst, moneda:gv('nc-mon'), reservada:res, saldo_inicial:Number(gv('nc-sal')||0), orden:cuentasPF.length+1};
+          if (esTj) fila.tipo = 'tarjeta';
+          var inactiva = !!(ge('nc-inact') && ge('nc-inact').checked);
+          dbIns('panel_pf_cuentas', fila).then(function(r){
+            var nueva = r && r[0]; if (nueva) cuentasPF.push(nueva);
+            if (nueva && inactiva) { cuentasInactivasPF.push(nueva.id); return guardarCuentasInactivasPF(); }
+          }).then(function(){ closeM(); renderAll(); }).catch(function(e){ alert('Error: '+e.message); });
         };
         foot.appendChild(ok);
       }));
