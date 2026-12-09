@@ -6285,7 +6285,7 @@ function vFinanzas() {
           var v = saldoPF(g) + saldoUSDPF(g)*tcUSD; if (v > 0) det.push({concepto:g.concepto, fecha:g.fecha||null, monto_ars:Math.round(v), usd:(Number(g.prestamo_monto||0)>0 ? Number(g.prestamo_monto) : null)});
         });
         gastosProgPF.filter(function(p){ return Number(p.anio)===y && Number(p.mes)===mo; }).forEach(function(p){
-          det.push({concepto:p.concepto, fecha:p.fecha||null, monto_ars:Math.round(Number(p.monto||0)), usd:(Number(p.prestamo_monto||0)>0 ? Number(p.prestamo_monto) : null)});
+          var pUsd = Number(p.prestamo_monto||0) > 0 && (p.moneda||'ARS')==='ARS' && !(Number(p.monto_usd||0)>0); det.push({concepto:p.concepto, fecha:p.fecha||null, monto_ars:Math.round(pUsd ? Number(p.prestamo_monto)*tcUSD : Number(p.monto||0)), usd:(Number(p.prestamo_monto||0)>0 ? Number(p.prestamo_monto) : null)});
         });
         prestamosPF.filter(function(p){ return p.activo && p.fecha && p.fecha.slice(0,7)===mesStr && !/x\s*mes/i.test(p.notas||''); }).forEach(function(p){
           var tienePagos = pagosDePrestamoPF(p).length > 0 || gastosPF.some(function(g){ return g.prestamo_id===p.id; }) || gastosProgPF.some(function(g){ return g.prestamo_id===p.id; });
