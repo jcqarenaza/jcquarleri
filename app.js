@@ -4555,12 +4555,13 @@ function vFinanzas() {
       var totalConceptos = rentabilidad + desempeno + superrubros + unidades;
       var esAguinaldo = mesMonth === 1 || mesMonth === 7;
       var aguinaldo = esAguinaldo ? (j.aguinaldo || 0) : 0;
-      var totalBruto = totalConceptos + aguinaldo;
+      var bono = Number(j.bono) || 0;
+      var totalBruto = totalConceptos + aguinaldo + bono;
       var juanSueldo = j.juan_sueldo || 0;
       var juanDS = totalBruto - juanSueldo;
       return {rentBase:rentBase, rentAMultiplicar:rentAMultiplicar, rentabilidad:rentabilidad, desempeno:desempeno, superrubros:superrubros, unidades:unidades,
         totalConceptos:totalConceptos,
-        esAguinaldo:esAguinaldo, aguinaldo:aguinaldo, totalBruto:totalBruto, juanSueldo:juanSueldo, juanDS:juanDS};
+        esAguinaldo:esAguinaldo, aguinaldo:aguinaldo, bono:bono, totalBruto:totalBruto, juanSueldo:juanSueldo, juanDS:juanDS};
     }
 
     function getDaianaSueldoPF(d) {
@@ -4835,6 +4836,7 @@ function vFinanzas() {
       var jGrid = el('div',{style:'display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:10px'});
       var jFieldNames = ['rent_puntaje','rent_base','rent_ppunto','des_puntaje','des_ppunto','sup_puntaje','sup_ppunto','uni_puntaje','uni_ppunto'];
       if (t.esAguinaldo) jFieldNames.push('aguinaldo');
+      jFieldNames.push('bono');
       jFieldNames.push('juan_sueldo');
       function jField(label, field, val, span) {
         var inp = mkInput('jpf-'+field,'number',val||'');
@@ -4875,6 +4877,7 @@ function vFinanzas() {
           jGrid.appendChild(el('div',{style:'grid-column:1/-1;font-size:11px;color:#94a3b8'},'No hay meses anteriores cargados para sugerir un aguinaldo.'));
         }
       }
+      jField('Bono','bono',j.bono,3);
       jField('Sueldo depositado (Juan)','juan_sueldo',j.juan_sueldo,3);
       // Cuenta donde entró el sueldo: se registra como movimiento (suma al saldo de la cuenta sin cargarse como ingreso, el sueldo ya cuenta en la liquidación)
       var notaSueldoJ = 'Sueldo depositado: '+m.id;
@@ -4888,7 +4891,7 @@ function vFinanzas() {
         jTot.innerHTML = '';
         jTot.appendChild(el('div',{},'Rentabilidad a multiplicar: '+tt.rentAMultiplicar.toFixed(2)+' (puntaje − base '+tt.rentBase+') → '+fmt(tt.rentabilidad)));
         jTot.appendChild(el('div',{},'Desempeño '+fmt(tt.desempeno)+' · Superrubros '+fmt(tt.superrubros)+' · Unidades '+fmt(tt.unidades)));
-        jTot.appendChild(el('div',{},'Subtotal conceptos '+fmt(tt.totalConceptos)+(tt.esAguinaldo?' · Aguinaldo '+fmt(tt.aguinaldo):'')));
+        jTot.appendChild(el('div',{},'Subtotal conceptos '+fmt(tt.totalConceptos)+(tt.esAguinaldo?' · Aguinaldo '+fmt(tt.aguinaldo):'')+(tt.bono?' · Bono '+fmt(tt.bono):'')));
         jTot.appendChild(el('div',{style:'font-weight:700;color:#0B9EDA;margin-top:4px'},'Total bruto '+fmt(tt.totalBruto)));
         jTot.appendChild(el('div',{style:'font-weight:700;color:'+(tt.juanDS>=0?'#3D8A32':'#A32D2D')},'Juan DS (a favor de la empresa) '+fmt(tt.juanDS)));
         // DS pendiente: descontar transferencias internas — detalle por transferencia
