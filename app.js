@@ -6415,7 +6415,7 @@ function vFinanzas() {
         str.split(/(\*\*[^*]+\*\*)/).forEach(function(part){
           if (!part) return;
           if (part.length>4 && part.slice(0,2)==='**' && part.slice(-2)==='**') parent.appendChild(el('b',{},part.slice(2,-2)));
-          else parent.appendChild(document.createTextNode(part));
+          else parent.appendChild(document.createTextNode(part.replace(/\*\*/g,'')));
         });
       }
       String(txt||'').split('\n').forEach(function(line){
