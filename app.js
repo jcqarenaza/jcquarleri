@@ -7741,7 +7741,7 @@ function vFinanzas() {
             participantes:juntadaParticipantes, pagos:juntadaPagos, gastos:juntadaGastos,
             resultado:{ajuste:r.ajuste, totCasa:r.totCasa, totCom:r.totCom, cuotaCom:r.cuotaCom, nCom:r.nCom, nAct:r.nAct, plataNoVan:r.plataNoVan,
               filas:r.filas.map(function(f){ return {id:f.p.id, nombre:f.p.nombre, aporte:f.aporte, casa:f.casa, comunes:f.comunes, saldo:f.saldo}; }),
-              trans:r.trans.map(function(t){ return {de:t.de.nombre, a:t.a.nombre, monto:t.monto}; })}};
+              trans:r.trans.map(function(t){ return {de:t.de.nombre, a:t.a.nombre, monto:t.monto, pagada:true}; })}};
           var nPagos = juntadaPagos.length, nGastos = juntadaGastos.length;
           ok.disabled = true; ok.textContent = 'Guardando...';
           guardarConfigJ(clave, JSON.stringify(snap)).then(function(){
@@ -7765,6 +7765,21 @@ function vFinanzas() {
         foot.appendChild(ok);
       }));
     }
+    function guardarCierreJ(c) {
+      var o = {}; Object.keys(c).forEach(function(k){ if (k!=='_clave') o[k] = c[k]; });
+      return guardarConfigJ(c._clave, JSON.stringify(o));
+    }
+    function mRenombrarJuntadaActual() {
+      openM(makeModal('Nombre de la juntada', function(body) {
+        addFg(body,'Nombre',mkInput('jr-nom','text',tituloJuntadaJ()));
+      }, function(foot) {
+        foot.appendChild(cancelBtn());
+        var ok = el('button',{class:'btn btnp'},'Guardar');
+        ok.onclick = function(){ var n = gv('jr-nom').trim(); if (!n) { alert('Poné un nombre'); return; } ok.disabled = true;
+          guardarConfigJ('juntada_titulo', n).then(function(){ closeM(); renderJuntada(); }).catch(function(e){ ok.disabled = false; alert('Error: '+e.message); }); };
+        foot.appendChild(ok);
+      }));
+    }
     function mJuntadasAnteriores() {
       var lista = cierresJuntadaJ();
       openM(makeModal('📁 Juntadas anteriores', function(body) {
@@ -7784,20 +7799,34 @@ function vFinanzas() {
     }
     function mVerCierreJuntada(c) {
       var res = c.resultado || {}; var trans = res.trans || []; var filas = (res.filas||[]).slice().sort(function(a,b){ return a.saldo-b.saldo; });
-      var texto = trans.map(function(t){ return t.de+' le transfiere '+fmt(t.monto)+' a '+t.a; }).join('\n');
+      function textoLista(){ return trans.map(function(t){ return t.de+' le transfiere '+fmt(t.monto)+' a '+t.a+(t.pagada?' (pagada)':' (falta)'); }).join('\n'); }
       openM(makeModal('📁 '+(c.nombre||'Juntada'), function(body) {
         var gst = (c.gastos||[]).filter(function(g){ return g.tipo!=='interes_mp'; });
         var tot = (c.pagos||[]).reduce(function(a,p){ return a+Number(p.importe||0); },0);
         var gt = gst.reduce(function(a,g){ return a+Number(g.importe||0); },0);
         body.appendChild(el('div',{style:'font-size:12px;color:#64748B;margin-bottom:10px'},'Cerrada el '+fdate(c.cerrada)+' · Aportes '+fmt(tot)+' · Gastos '+fmt(gt)+' · Casa por persona '+fmt((c.config||{}).casa_pp||0)));
+        var pendBox = el('div',{style:'font-size:12px;font-weight:600;margin:0 0 8px'});
+        function pintarPend() {
+          var pe = trans.filter(function(t){ return !t.pagada; }); var m = pe.reduce(function(a,t){ return a+Number(t.monto||0); },0);
+          pendBox.textContent = pe.length ? ('Falta cobrar: '+pe.length+' transferencia'+(pe.length!==1?'s':'')+' \u00b7 '+fmt(m)) : 'Todas las transferencias est\u00e1n pagadas';
+          pendBox.style.color = pe.length ? '#A32D2D' : '#3D8A32';
+        }
+        var bRen = el('button',{class:'btn btnsm',style:'margin-bottom:8px'},'\u270E Cambiar nombre');
+        bRen.onclick = function(){ var n = prompt('Nombre de la juntada', c.nombre||''); if (n && n.trim()) { c.nombre = n.trim(); guardarCierreJ(c).then(function(){ mVerCierreJuntada(c); }).catch(function(e){ alert('Error: '+e.message); }); } };
+        body.appendChild(bRen);
         var hT = el('div',{style:'display:flex;align-items:center;justify-content:space-between;margin:4px 0 8px'});
         hT.appendChild(el('div',{style:'font-size:13px;font-weight:700;color:#1a2e4a'},'Transferencias'));
         var bc = el('button',{class:'btn btnsm'},'Copiar lista');
-        bc.onclick = function(){ try { navigator.clipboard.writeText(texto || 'Sin transferencias'); bc.textContent = 'Copiado'; } catch(e) { alert(texto || 'Sin transferencias'); } };
+        bc.onclick = function(){ var texto = textoLista(); try { navigator.clipboard.writeText(texto || 'Sin transferencias'); bc.textContent = 'Copiado'; } catch(e) { alert(texto || 'Sin transferencias'); } };
         hT.appendChild(bc); body.appendChild(hT);
+        body.appendChild(pendBox); pintarPend();
         if (!trans.length) body.appendChild(el('div',{style:'font-size:12px;color:#64748B;padding:6px 2px'},'Sin transferencias'));
         trans.forEach(function(t){
           var row = el('div',{style:'display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:12px;background:#F6F9FC;margin-bottom:4px;font-size:13px;flex-wrap:wrap'});
+          var cbP = el('input',{type:'checkbox',title:'Pagada'}); cbP.checked = !!t.pagada;
+          cbP.onchange = function(){ t.pagada = cbP.checked; row.style.opacity = t.pagada ? '.55' : '1'; pintarPend(); guardarCierreJ(c).catch(function(e){ alert('No se pudo guardar: '+e.message); }); };
+          row.style.opacity = t.pagada ? '.55' : '1';
+          row.appendChild(cbP);
           row.appendChild(el('span',{style:'font-weight:600;color:#A32D2D'}, t.de)); row.appendChild(el('span',{style:'color:#94a3b8'},'→'));
           row.appendChild(el('span',{style:'font-weight:600;color:#3D8A32;flex:1'}, t.a)); row.appendChild(el('b',{style:'color:#1a2e4a'}, fmt(t.monto)));
           body.appendChild(row);
@@ -7979,7 +8008,7 @@ function vFinanzas() {
         btnPrJ.onclick = mImprimirJuntada;
         var btnLiqJ = el('button',{class:'btn btnsm',style:'margin-right:6px'},'\u2696 Liquidar');
         btnLiqJ.onclick = mLiquidacionJuntada;
-        var btnAntJ = el('button',{class:'btn btnsm',style:'margin-right:6px'},'\uD83D\uDCC1 Anteriores'); btnAntJ.onclick = mJuntadasAnteriores; var btnCierreJ = el('button',{class:'btn btnsm',style:'margin-right:6px'},'\uD83D\uDD12 Cerrar'); btnCierreJ.onclick = mCerrarJuntada; var hdrBtnsJ = el('span',{}); hdrBtnsJ.appendChild(btnCierreJ); hdrBtnsJ.appendChild(btnAntJ); hdrBtnsJ.appendChild(btnLiqJ); hdrBtnsJ.appendChild(btnPrJ); hdrBtnsJ.appendChild(btnNP);
+        var btnAntJ = el('button',{class:'btn btnsm',style:'margin-right:6px'},'\uD83D\uDCC1 Anteriores'); btnAntJ.onclick = mJuntadasAnteriores; var btnCierreJ = el('button',{class:'btn btnsm',style:'margin-right:6px'},'\uD83D\uDD12 Cerrar'); btnCierreJ.onclick = mCerrarJuntada; var btnRenJ = el('button',{class:'btn btnsm',style:'margin-right:6px'},'\u270E Nombre'); btnRenJ.onclick = mRenombrarJuntadaActual; var hdrBtnsJ = el('span',{}); hdrBtnsJ.appendChild(btnRenJ); hdrBtnsJ.appendChild(btnCierreJ); hdrBtnsJ.appendChild(btnAntJ); hdrBtnsJ.appendChild(btnLiqJ); hdrBtnsJ.appendChild(btnPrJ); hdrBtnsJ.appendChild(btnNP);
         sh2.appendChild(hdrBtnsJ);
         sec.appendChild(sh2);
         var totalAportado2 = juntadaPagos.reduce(function(s,p){ return s+Number(p.importe); },0);
