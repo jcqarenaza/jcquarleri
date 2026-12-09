@@ -6550,17 +6550,24 @@ function vFinanzas() {
     function ymKeyPF(d) { return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); }
     function ymSumaPF(key, n) { var y = Number(key.slice(0,4)), m = Number(key.slice(5,7))-1+n; var d = new Date(y, m, 1); return ymKeyPF(d); }
     function ymEtiqPF(key) { return MESES_CORTO_PF[Number(key.slice(5,7))-1]+' '+key.slice(0,4); }
+    // Fecha en que realmente se hizo el cargo en la tarjeta: la fecha cargada, pero nunca posterior al dia en que se registro
+    // (ej: un pago con fecha del vencimiento del mes que viene, hecho hoy, cuenta como consumo de hoy)
+    function fechaCargoTjPF(fecha, creado) {
+      var f = fecha ? String(fecha).slice(0,10) : '', cr = creado ? fechaLocalPF(new Date(creado).getTime()) : '';
+      if (f && cr && f > cr) return cr;
+      return f || cr || '';
+    }
     function tjMesesPF(c) {
       var ts = new Date(c.saldo_inicial_ts||0).getTime(), mp = {};
       function b(k){ return mp[k] || (mp[k] = {cons:0, pag:0}); }
       gastosPF.forEach(function(g){
-        if (g.pagado && g.cuenta_id===c.id && g.pagado_at && new Date(g.pagado_at).getTime()>ts) { var a = montoGastoEnCuentaPF(g, c); if (a>0) b(cicloKeyTjPF(c, g.fecha||g.pagado_at)).cons += a; }
-        (g._entregas||[]).forEach(function(e){ if (e.cuenta_id===c.id && e.created_at && new Date(e.created_at).getTime()>ts) b(cicloKeyTjPF(c, e.fecha||e.created_at)).cons += convPF(Number(e.monto||0), e.moneda==='USD'?'USD':'ARS', c.moneda); });
+        if (g.pagado && g.cuenta_id===c.id && g.pagado_at && new Date(g.pagado_at).getTime()>ts) { var a = montoGastoEnCuentaPF(g, c); if (a>0) b(cicloKeyTjPF(c, fechaCargoTjPF(g.fecha, g.pagado_at))).cons += a; }
+        (g._entregas||[]).forEach(function(e){ if (e.cuenta_id===c.id && e.created_at && new Date(e.created_at).getTime()>ts) b(cicloKeyTjPF(c, fechaCargoTjPF(e.fecha, e.created_at))).cons += convPF(Number(e.monto||0), e.moneda==='USD'?'USD':'ARS', c.moneda); });
       });
       [R.pagoGastos, R.pagoGastosPers].forEach(function(arr){ (arr||[]).forEach(function(p){
         if (!(p.cuenta_id===c.id && p.created_at && new Date(p.created_at).getTime()>ts)) return;
         var m = (p.moneda||'ARS')===c.moneda ? Number(p.monto||0) : (c.moneda==='USD' ? convPF(Number(p.monto_ars||0),'ARS','USD') : Number(p.monto_ars||0));
-        b(cicloKeyTjPF(c, p.fecha||p.created_at)).cons += m;
+        b(cicloKeyTjPF(c, fechaCargoTjPF(p.fecha, p.created_at))).cons += m;
       }); });
       movimientosPF.forEach(function(mv){
         if (!(mv.created_at && new Date(mv.created_at).getTime()>ts)) return;
@@ -6793,6 +6800,9 @@ function vFinanzas() {
       tjs.forEach(function(c){
         var mp = tjMesesPF(c), hoyK = cicloKeyTjPF(c, hoyF), keys = [hoyK];
         for (var qi=1; qi<=4; qi++) { var qk = ymSumaPF(hoyK,-qi), qx = mp[qk] || {cons:0,pag:0}, qreal = (resumenesTjPF[c.id]||{})[qk]; if (((qreal||qx.cons) - qx.pag) > 0.5) keys.push(qk); }
+        // Ciclos futuros con consumos ya cargados (ej: un cargo con fecha del mes que viene): se muestran arriba para que el total de la tarjeta cierre
+        var futK = Object.keys(mp).filter(function(k){ return k>hoyK && ((mp[k].cons - mp[k].pag) > 0.5); }).sort().reverse();
+        keys = futK.concat(keys);
         var cab2 = el('div',{style:'display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0 4px'});
         cab2.appendChild(el('div',{style:'font-weight:600;font-size:13px;color:#1a2e4a'},'💳 '+c.nombre+' · debés '+fmtTjPF(c, Math.max(0,-saldoCuentaPF(c)))));
         var cf = cicloTjPF[c.id] || {};
