@@ -6793,7 +6793,7 @@ function vFinanzas() {
       }
     }
     function renderTarjetasMesPF(box) {
-      var tjs = cuentasPF.filter(function(c){ return c.tipo==='tarjeta'; });
+      var tjs = cuentasPF.filter(function(c){ return c.tipo==='tarjeta' && !cuentaInactivaPF(c); });
       if (!tjs.length) return;
       var hoyF = fechaLocalPF(Date.now());
       box.appendChild(el('div',{style:'font-weight:700;font-size:14px;color:#1a2e4a;margin:18px 0 4px'},'💳 Tarjetas por ciclo'));
@@ -7276,19 +7276,25 @@ function vFinanzas() {
     // Pagos de tarjeta: cuando se paga el gasto de la tarjeta (categoria Tarjetas, mismo nombre que la cuenta) desde otra cuenta, baja la deuda de la tarjeta.
     // Nunca deja la tarjeta a favor: si el pago es de consumos anteriores a cargar la tarjeta, solo cuenta hasta la deuda que hay cargada.
     function normTjNombrePF(n) { return String(n||'').toLowerCase().replace(/tarjeta/g,'').replace(/[^a-z0-9\u00f1]+/g,' ').trim(); }
+    // Nombre base de la tarjeta: sin la palabra de la moneda (ej: "Amex Santander pesos" -> "amex santander"), asi las cuentas en pesos y en dolares de una misma tarjeta comparten el gasto
+    function baseTjNombrePF(n) { return normTjNombrePF(n).replace(/\s+(pesos|dolares|dolar|usd|ars)$/,'').trim(); }
     function pagosATarjetaPF(c, incluirPrevios) {
-      var ts = incluirPrevios ? 0 : new Date(c.saldo_inicial_ts||0).getTime(), nc = normTjNombrePF(c.nombre), raw = [];
+      var ts = incluirPrevios ? 0 : new Date(c.saldo_inicial_ts||0).getTime(), nc = baseTjNombrePF(c.nombre), raw = [];
       if (!nc) return [];
+      var cands = cuentasPF.filter(function(x){ return x.tipo==='tarjeta' && baseTjNombrePF(x.nombre)===nc; });
+      // un pago en dolares va a la cuenta en dolares y uno en pesos a la de pesos; si no hay de esa moneda, a la que haya (convertido)
+      function esMia(moneda) { var el2 = cands.find(function(x){ return x.moneda===moneda; }) || cands[0]; return el2 && el2.id===c.id; }
       gastosPF.forEach(function(g){
-        if (g.categoria!=='Tarjetas' || normTjNombrePF(g.concepto)!==nc) return;
+        if (g.categoria!=='Tarjetas' || baseTjNombrePF(g.concepto)!==nc) return;
         (g._entregas||[]).forEach(function(e){
           if (!e.cuenta_id || e.cuenta_id===c.id || !e.created_at) return;
           var t = new Date(e.created_at).getTime(); if (!(t>ts)) return;
-          raw.push({t:t, fecha:e.fecha||e.created_at, det:g.concepto||'', monto:convPF(Number(e.monto||0), e.moneda==='USD'?'USD':'ARS', c.moneda)});
+          var pm = e.moneda==='USD' ? 'USD' : 'ARS'; if (!esMia(pm)) return;
+          raw.push({t:t, fecha:e.fecha||e.created_at, det:g.concepto||'', monto:convPF(Number(e.monto||0), pm, c.moneda)});
         });
         if (g.pagado && g.cuenta_id && g.cuenta_id!==c.id && g.pagado_at) {
           var t2 = new Date(g.pagado_at).getTime(), pc = cuentasPF.find(function(x){ return x.id===g.cuenta_id; });
-          if (t2>ts && pc) { var a2 = montoGastoEnCuentaPF(g, pc); if (a2>0) raw.push({t:t2, fecha:g.pagado_at, det:g.concepto||'', monto:convPF(a2, pc.moneda, c.moneda)}); }
+          if (t2>ts && pc && esMia(pc.moneda==='USD' ? 'USD' : 'ARS')) { var a2 = montoGastoEnCuentaPF(g, pc); if (a2>0) raw.push({t:t2, fecha:g.pagado_at, det:g.concepto||'', monto:convPF(a2, pc.moneda, c.moneda)}); }
         }
       });
       if (!raw.length) return [];
