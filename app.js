@@ -6567,6 +6567,7 @@ function vFinanzas() {
         if (mv.cuenta_destino===c.id) b(pagoKeyTjPF(c, mv.fecha||mv.created_at)).pag += Number(mv.monto_destino||0);
         if (mv.cuenta_origen===c.id) b(cicloKeyTjPF(c, mv.fecha||mv.created_at)).cons += Number(mv.monto_origen||0);
       });
+      pagosATarjetaPF(c).forEach(function(p){ b(pagoKeyTjPF(c, p.fecha)).pag += p.monto; });
       return mp;
     }
     function fmtTjPF(c, n) { return c.moneda==='USD' ? 'USD '+(Math.round(n*100)/100) : fmt(Math.round(n)); }
@@ -7187,7 +7188,7 @@ function vFinanzas() {
       }
       return remARS + remUSD*tcUSD;
     }
-    function movimientosCuentaPF(c, incluirPrevios) {
+    function movimientosCuentaPF(c, incluirPrevios, sinDerivados) {
       var ts = new Date(c.saldo_inicial_ts||0).getTime(), out = [];
       function post(t) { return incluirPrevios || t > ts; }
       ingresosPF.forEach(function(i){ if (i.cuenta_id===c.id && i.created_at && post(new Date(i.created_at).getTime())) out.push({t:new Date(i.created_at).getTime(), monto:convPF(Number(i.monto||0),'ARS',c.moneda), det:'Ingreso: '+(i.concepto||i.categoria||'')}); });
@@ -7219,8 +7220,32 @@ function vFinanzas() {
         if (mv.cuenta_destino===c.id) out.push({t:new Date(mv.created_at).getTime(), monto:Number(mv.monto_destino||0), det:'Movimiento entrante'+(mv.notas?': '+mv.notas:'')});
         if (mv.cuenta_origen===c.id) out.push({t:new Date(mv.created_at).getTime(), monto:-Number(mv.monto_origen||0), det:'Movimiento saliente'+(mv.notas?': '+mv.notas:'')});
       });
+      if (c.tipo==='tarjeta' && !sinDerivados) pagosATarjetaPF(c, incluirPrevios).forEach(function(p){ out.push({t:p.t, monto:p.monto, det:'Pago de tarjeta: '+p.det}); });
       out.forEach(function(x){ x.previo = x.t <= ts; });
       return out;
+    }
+    // Pagos de tarjeta: cuando se paga el gasto de la tarjeta (categoria Tarjetas, mismo nombre que la cuenta) desde otra cuenta, baja la deuda de la tarjeta.
+    // Nunca deja la tarjeta a favor: si el pago es de consumos anteriores a cargar la tarjeta, solo cuenta hasta la deuda que hay cargada.
+    function normTjNombrePF(n) { return String(n||'').toLowerCase().replace(/tarjeta/g,'').replace(/[^a-z0-9\u00f1]+/g,' ').trim(); }
+    function pagosATarjetaPF(c, incluirPrevios) {
+      var ts = incluirPrevios ? 0 : new Date(c.saldo_inicial_ts||0).getTime(), nc = normTjNombrePF(c.nombre), raw = [];
+      if (!nc) return [];
+      gastosPF.forEach(function(g){
+        if (g.categoria!=='Tarjetas' || normTjNombrePF(g.concepto)!==nc) return;
+        (g._entregas||[]).forEach(function(e){
+          if (!e.cuenta_id || e.cuenta_id===c.id || !e.created_at) return;
+          var t = new Date(e.created_at).getTime(); if (!(t>ts)) return;
+          raw.push({t:t, fecha:e.fecha||e.created_at, det:g.concepto||'', monto:convPF(Number(e.monto||0), e.moneda==='USD'?'USD':'ARS', c.moneda)});
+        });
+        if (g.pagado && g.cuenta_id && g.cuenta_id!==c.id && g.pagado_at) {
+          var t2 = new Date(g.pagado_at).getTime(), pc = cuentasPF.find(function(x){ return x.id===g.cuenta_id; });
+          if (t2>ts && pc) { var a2 = montoGastoEnCuentaPF(g, pc); if (a2>0) raw.push({t:t2, fecha:g.pagado_at, det:g.concepto||'', monto:convPF(a2, pc.moneda, c.moneda)}); }
+        }
+      });
+      if (!raw.length) return [];
+      var base = Number(c.saldo_inicial||0) + movimientosCuentaPF(c, incluirPrevios, true).reduce(function(a,x){ return a + x.monto; }, 0);
+      var permitido = Math.max(0, -base), tot = raw.reduce(function(a,x){ return a + x.monto; }, 0), f = tot>permitido && tot>0 ? permitido/tot : 1;
+      return raw.map(function(x){ return {t:x.t, fecha:x.fecha, det:x.det, monto:x.monto*f}; }).filter(function(x){ return x.monto>0.005; });
     }
     function saldoCuentaPF(c) { return Number(c.saldo_inicial||0) + movimientosCuentaPF(c).reduce(function(a,x){ return a + x.monto; }, 0); }
     function disponibleArsPF() { return cuentasPF.filter(function(c){ return c.moneda!=='USD' && !c.reservada && c.tipo!=='tarjeta'; }).reduce(function(a,c){ return a + Math.max(0, saldoCuentaPF(c)); }, 0); }
