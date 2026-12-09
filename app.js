@@ -7331,7 +7331,7 @@ function vFinanzas() {
     function lineaEfectivoPF() {
       var d = efectivoDetallePF(); if (!d) return '';
       if (d.origen === 'cuentas') {
-        var partes = cuentasPF.map(function(c){ var sa = saldoCuentaPF(c); return etiqCtaPF(c)+' '+(c.moneda==='USD' ? 'USD '+(Math.round(sa*100)/100) : fmt(Math.round(sa))); });
+        var partes = cuentasPF.filter(function(c){ return !cuentaInactivaPF(c); }).map(function(c){ var sa = saldoCuentaPF(c); return etiqCtaPF(c)+' '+(c.moneda==='USD' ? 'USD '+(Math.round(sa*100)/100) : fmt(Math.round(sa))); });
         return 'Cuentas: '+partes.join(' · ')+'. Disponible en pesos: '+fmt(Math.round(d.valor))+(descubiertoPF()<0 ? ' · descubierto '+fmt(Math.round(descubiertoPF())) : '')+'.';
       }
       return 'Caja según el panel: sueldo depositado '+fmt(d.sueldo)+' + ingresos cargados '+fmt(d.ing)+' + cobros del negocio '+fmt(d.cob)+' − pagos hechos '+fmt(d.pag)+' = '+fmt(d.valor)+'. No incluye saldo de meses anteriores.';
@@ -7348,7 +7348,7 @@ function vFinanzas() {
       datos.efectivo_origen = 'Calculado por el panel: sueldo depositado + ingresos personales cargados + cobros del negocio cobrados - pagos hechos del mes. No incluye saldo de meses anteriores ni plata que no este cargada en el panel. Todo lo listado en caja_detalle YA esta cobrado/pagado y ya esta sumado/restado en efectivo_hoy: no pidas marcarlo como cobrado ni lo confundas con los cobros pendientes (por_cobrar_negocio), que son otros.';
       if (cuentasPF.length) {
         datos.efectivo_origen = 'Suma de saldos en pesos de las cuentas de Juan (solo saldos positivos). Cada pago, ingreso y movimiento de plata se registra con su cuenta, asi que los saldos se actualizan solos; se corrigen cuando Juan ajusta una cuenta con su saldo real. El descubierto del Banco Rio (saldo negativo) no es plata disponible: se repite todos los meses, su costo son los intereses, y todo ingreso que entre a esa cuenta se come primero el descubierto. Los dolares disponibles cubren los pagos en USD (ej: Susana) antes de usar pesos.';
-        datos.cuentas = cuentasPF.map(function(c){ var sa = saldoCuentaPF(c); return {nombre:etiqCtaPF(c), moneda:c.moneda, saldo:(c.moneda==='USD' ? Math.round(sa*100)/100 : Math.round(sa)), tipo:(c.tipo==='tarjeta' ? 'tarjeta (saldo negativo = consumos nuevos que hay que pagar)' : (c.reservada ? 'reservada (no disponible)' : (sa<0 ? 'descubierto' : 'disponible')))}; });
+        datos.cuentas = cuentasPF.filter(function(c){ return !cuentaInactivaPF(c); }).map(function(c){ var sa = saldoCuentaPF(c); return {nombre:etiqCtaPF(c), moneda:c.moneda, saldo:(c.moneda==='USD' ? Math.round(sa*100)/100 : Math.round(sa)), tipo:(c.tipo==='tarjeta' ? 'tarjeta (saldo negativo = consumos nuevos que hay que pagar)' : (c.reservada ? 'reservada (no disponible)' : (sa<0 ? 'descubierto' : 'disponible')))}; });
         datos.descubierto_total = Math.round(descubiertoPF());
         datos.usd_disponibles = Math.round(disponibleUsdPF()*100)/100;
         datos.consumo_nuevo_en_tarjeta = Math.round(consumoTarjetaPF());
