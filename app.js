@@ -7410,7 +7410,7 @@ function vFinanzas() {
     // Nombre base de la tarjeta: sin la palabra de la moneda (ej: "Amex Santander pesos" -> "amex santander"), asi las cuentas en pesos y en dolares de una misma tarjeta comparten el gasto
     // Alias: el resumen de una tarjeta a veces se carga como gasto con otro nombre (ej: el resumen de la Mastercard Naranja se carga como "Naranja X"). Se puede ampliar en panel_config 'pf_alias_tarjeta' {"nombre del gasto":"nombre de la tarjeta"}
     var aliasTjPF = (function(){
-      var a = {'naranja x':'mastercard naranja'};
+      var a = {'naranja x':'mastercard naranja', 'mastercard naranja x':'mastercard naranja'};
       var r = (config||[]).find(function(c){ return c.clave==='pf_alias_tarjeta'; });
       if (r) { try { var v = JSON.parse(r.valor); if (v && typeof v==='object') Object.keys(v).forEach(function(k){ a[normTjNombrePF(k)] = normTjNombrePF(v[k]); }); } catch(e) {} }
       return a;
@@ -7541,9 +7541,10 @@ function vFinanzas() {
           datos.tarjetas_cuentas_con_consumo = cuentasPF.filter(function(c){ return c.tipo==='tarjeta' && !cuentaInactivaPF(c); }).map(function(c){
             var mp = tjMesesPF(c), ciclos = [];
             Object.keys(mp).sort().forEach(function(k){
-              var pend = mp[k].cons - mp[k].pag; if (!(pend > 0.5)) return;
+              // igual que en Tarjetas: si cargaste el resumen real de ese ciclo, vale ese monto y no el consumo sumado
+              var real = (resumenesTjPF[c.id]||{})[k], base = real || mp[k].cons, pend = base - mp[k].pag; if (!(pend > 0.5)) return;
               var cf = cierreFechaTjPF(c,k), vf = vencFechaTjPF(c,k);
-              ciclos.push({cierre:cf, vence:vf, consumo:Math.round(mp[k].cons*100)/100, pagado:Math.round(mp[k].pag*100)/100, pendiente:Math.round(pend*100)/100, estado:(cf && cf >= hoyC) ? 'en curso, todavia no cerro' : 'cerrado, se paga en el vencimiento'});
+              ciclos.push({cierre:cf, vence:vf, consumo:Math.round(base*100)/100, resumen_real:!!real, pagado:Math.round(mp[k].pag*100)/100, pendiente:Math.round(pend*100)/100, estado:(cf && cf >= hoyC) ? 'en curso, todavia no cerro' : 'cerrado, se paga en el vencimiento'});
             });
             return ciclos.length ? {tarjeta:c.nombre, moneda:c.moneda, ciclos:ciclos} : null;
           }).filter(Boolean);
