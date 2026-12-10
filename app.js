@@ -7438,6 +7438,12 @@ function vFinanzas() {
           if (t2>ts && pc && esMia(pc.moneda==='USD' ? 'USD' : 'ARS')) { var a2 = montoGastoEnCuentaPF(g, pc); if (a2>0) raw.push({t:t2, fecha:g.pagado_at, det:g.concepto||'', monto:convPF(a2, pc.moneda, c.moneda)}); }
         }
       });
+      // Un pago de un ciclo ANTERIOR al primer consumo cargado en la tarjeta es de una deuda vieja (ej: el resumen de octubre, que nunca se cargo): no se mezcla con los ciclos que si estan cargados
+      if (!incluirPrevios && cfgTjPF(c) && Number(c.saldo_inicial||0) >= 0) {
+        var primK = null;
+        movimientosCuentaPF(c, false, true).forEach(function(x){ if (x.monto < 0) { var kk = cicloKeyTjPF(c, fechaLocalPF(x.t)); if (primK===null || kk < primK) primK = kk; } });
+        if (primK !== null) raw = raw.filter(function(r){ return pagoKeyTjPF(c, fechaLocalPF(r.t)) >= primK; });
+      }
       if (!raw.length) return [];
       var base = Number(c.saldo_inicial||0) + movimientosCuentaPF(c, incluirPrevios, true).reduce(function(a,x){ return a + x.monto; }, 0);
       var permitido = Math.max(0, -base), tot = raw.reduce(function(a,x){ return a + x.monto; }, 0), f = tot>permitido && tot>0 ? permitido/tot : 1;
