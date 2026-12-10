@@ -6258,10 +6258,12 @@ function vFinanzas() {
     var CONTEXTO_ASESOR_DEF_PF = [
       '- Las fechas de vencimiento cargadas en el panel son reales y no se pueden correr.',
       '- Susana: USD 400 por mes (enero y agosto USD 600) hasta 2031, se compran con pesos al tipo de cambio del JSON y no se puede reducir. Ya estan cargados como pagos programados en cada mes.',
-      '- Las tarjetas NO tienen consumo nuevo: son saldos viejos arrastrados. Lo prioritario es cubrir minimos y no sumar intereses. El calendario ("saldo_sin_tarjetas") las excluye a proposito y las tarjetas vienen aparte.',
+      '- Las tarjetas Visa BNA, MC BNA, Visa Santander y Naranja NO tienen consumo nuevo: son saldos viejos arrastrados. El calendario ("saldo_sin_tarjetas") las excluye a proposito y las tarjetas vienen aparte.',
+      '- Tarjetas: SIEMPRE recomendá pagar al menos el minimo de cada resumen en su vencimiento (nunca menos: pagar menos del minimo genera punitorios y suma el minimo impago al siguiente). Con lo que sobre, ir achicando el resto, empezando por la de mayor interes (Visa Santander, despues las BNA). Si el minimo de una tarjeta ya vencio sin pagar, ponelo primero entre lo que genera mora.',
+      '- La Amex Santander (en pesos y en dolares) SI tiene consumo nuevo: son suscripciones y herramientas. Cierra el dia 19 y vence el 2 de cada mes. Las fechas exactas de cada ciclo vienen en "tarjetas_cuentas_con_consumo": usalas y no preguntes cuando vence.',
       '- "Dinero Extra MP" es un adelanto mensual que Juan repite: la cuota del mes es el repago del adelanto anterior. Su costo real es el interes, no la cuota entera.',
       '- Prestamo del hermano (Facundo): lo paga a su ritmo, es flexible. El saldo ya viene calculado, no lo recalcules.',
-      '- Gastos de Pedrito (hijo) son esenciales: no propongas recortarlos, salvo extras claramente opcionales como futbol o club si el calendario lo exige.',
+      '- Pedrito (hijo) es SIEMPRE prioridad: sus gastos esenciales (instituto, Daiana Soledad, Prehora, Pelotero, colonia, sesiones) se pagan antes que cualquier gasto personal opcional y no se proponen para diferir ni recortar. Solo extras claramente opcionales como futbol o club, y unicamente si el calendario lo exige.',
       '- La distri: el "DS pendiente" (sueldo bruto menos sueldo depositado y transferencias ya recibidas) llega A MAS TARDAR el dia tope indicado ("dia_tope_llegada_ds"); el calendario lo pone ese dia como peor caso, pero puede entrar antes. Cuando entra plata de la distri, Juan la carga como "Transferencia interna": eso baja el DS pendiente y suma a la caja, no es un ingreso extra. Nunca lo cuentes dos veces.',
       '- Los cobros marcados como vencidos son plata de Juan que todavia no cobro: son la palanca mas rapida, pero no estan en el calendario porque su fecha es incierta.',
       '- Los prestamos recibidos (ej: "Mercado Pago") son deuda: la plata acreditada ya esta en los saldos de las cuentas pero hay que devolverla en la fecha del prestamo. No es ingreso ni margen.',
@@ -7433,7 +7435,7 @@ function vFinanzas() {
     function disponibleUsdPF() { return cuentasPF.filter(function(c){ return c.moneda==='USD' && !c.reservada && c.tipo!=='tarjeta'; }).reduce(function(a,c){ return a + Math.max(0, saldoCuentaPF(c)); }, 0); }
     function reservadoArsPF() { return cuentasPF.filter(function(c){ return c.moneda!=='USD' && c.reservada && c.tipo!=='tarjeta'; }).reduce(function(a,c){ return a + Math.max(0, saldoCuentaPF(c)); }, 0); }
     function reservadoUsdPF() { return cuentasPF.filter(function(c){ return c.moneda==='USD' && c.reservada && c.tipo!=='tarjeta'; }).reduce(function(a,c){ return a + Math.max(0, saldoCuentaPF(c)); }, 0); }
-    function consumoTarjetaPF() { return cuentasPF.filter(function(c){ return c.tipo==='tarjeta'; }).reduce(function(a,c){ return a + convPF(Math.max(0, -saldoCuentaPF(c)), c.moneda==='USD'?'USD':'ARS', 'ARS'); }, 0); }
+    function consumoTarjetaPF() { return cuentasPF.filter(function(c){ return c.tipo==='tarjeta' && !cuentaInactivaPF(c); }).reduce(function(a,c){ return a + convPF(Math.max(0, -saldoCuentaPF(c)), c.moneda==='USD'?'USD':'ARS', 'ARS'); }, 0); }
     function descubiertoPF() { return cuentasPF.filter(function(c){ return c.moneda!=='USD' && c.tipo!=='tarjeta'; }).reduce(function(a,c){ return a + Math.min(0, saldoCuentaPF(c)); }, 0); }
     function instCtaPF(c) { return c.tipo==='tarjeta' ? 'Tarjetas' : (c.institucion || c.nombre); }
     function etiqCtaPF(c) {
@@ -7521,6 +7523,19 @@ function vFinanzas() {
         datos.descubierto_total = Math.round(descubiertoPF());
         datos.usd_disponibles = Math.round(disponibleUsdPF()*100)/100;
         datos.consumo_nuevo_en_tarjeta = Math.round(consumoTarjetaPF());
+        // Consumo de cada tarjeta activa por ciclo, con sus fechas de cierre y vencimiento (para que el asesor sepa cuando vence)
+        (function(){
+          var hoyC = fechaLocalPF(Date.now());
+          datos.tarjetas_cuentas_con_consumo = cuentasPF.filter(function(c){ return c.tipo==='tarjeta' && !cuentaInactivaPF(c); }).map(function(c){
+            var mp = tjMesesPF(c), ciclos = [];
+            Object.keys(mp).sort().forEach(function(k){
+              var pend = mp[k].cons - mp[k].pag; if (!(pend > 0.5)) return;
+              var cf = cierreFechaTjPF(c,k), vf = vencFechaTjPF(c,k);
+              ciclos.push({cierre:cf, vence:vf, consumo:Math.round(mp[k].cons*100)/100, pagado:Math.round(mp[k].pag*100)/100, pendiente:Math.round(pend*100)/100, estado:(cf && cf >= hoyC) ? 'en curso, todavia no cerro' : 'cerrado, se paga en el vencimiento'});
+            });
+            return ciclos.length ? {tarjeta:c.nombre, moneda:c.moneda, ciclos:ciclos} : null;
+          }).filter(Boolean);
+        })();
         datos.usd_reservados_no_tocar = Math.round(reservadoUsdPF()*100)/100;
         datos.pesos_reservados_no_tocar = Math.round(reservadoArsPF());
         datos.nota_reservas = 'Las cuentas marcadas reservada (por ejemplo la reserva en dolares para la juntada) NO son plata disponible ni cubren pagos: no las uses para armar la caja.';
