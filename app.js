@@ -7394,11 +7394,20 @@ function vFinanzas() {
     // Nunca deja la tarjeta a favor: si el pago es de consumos anteriores a cargar la tarjeta, solo cuenta hasta la deuda que hay cargada.
     function normTjNombrePF(n) { return String(n||'').toLowerCase().replace(/tarjeta/g,'').replace(/[^a-z0-9\u00f1]+/g,' ').trim(); }
     // Nombre base de la tarjeta: sin la palabra de la moneda (ej: "Amex Santander pesos" -> "amex santander"), asi las cuentas en pesos y en dolares de una misma tarjeta comparten el gasto
-    function baseTjNombrePF(n) { return normTjNombrePF(n).replace(/\s+(pesos|dolares|dolar|usd|ars)$/,'').trim(); }
+    // Alias: el resumen de una tarjeta a veces se carga como gasto con otro nombre (ej: el resumen de la Mastercard Naranja se carga como "Naranja X"). Se puede ampliar en panel_config 'pf_alias_tarjeta' {"nombre del gasto":"nombre de la tarjeta"}
+    var aliasTjPF = (function(){
+      var a = {'naranja x':'mastercard naranja'};
+      var r = (config||[]).find(function(c){ return c.clave==='pf_alias_tarjeta'; });
+      if (r) { try { var v = JSON.parse(r.valor); if (v && typeof v==='object') Object.keys(v).forEach(function(k){ a[normTjNombrePF(k)] = normTjNombrePF(v[k]); }); } catch(e) {} }
+      return a;
+    })();
+    function baseTjNombrePF(n) { var b = normTjNombrePF(n).replace(/\s+(pesos|dolares|dolar|usd|ars)$/,'').trim(); return aliasTjPF[b] || b; }
     function pagosATarjetaPF(c, incluirPrevios) {
       var ts = incluirPrevios ? 0 : new Date(c.saldo_inicial_ts||0).getTime(), nc = baseTjNombrePF(c.nombre), raw = [];
       if (!nc) return [];
       var cands = cuentasPF.filter(function(x){ return x.tipo==='tarjeta' && baseTjNombrePF(x.nombre)===nc; });
+      // si hay una tarjeta activa con ese nombre, los pagos van a ella y no a la inactiva (ej: Mastercard Naranja activa, Tarjeta Naranja X inactiva)
+      var candsAct = cands.filter(function(x){ return !cuentaInactivaPF(x); }); if (candsAct.length) cands = candsAct;
       // un pago en dolares va a la cuenta en dolares y uno en pesos a la de pesos; si no hay de esa moneda, a la que haya (convertido)
       function esMia(moneda) { var el2 = cands.find(function(x){ return x.moneda===moneda; }) || cands[0]; return el2 && el2.id===c.id; }
       gastosPF.forEach(function(g){
