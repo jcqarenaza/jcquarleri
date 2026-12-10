@@ -7113,6 +7113,7 @@ function vFinanzas() {
     // Editar un ajuste ya guardado: el motivo siempre; el saldo real solo del último ajuste (es la base actual de la cuenta)
     function mEditarAjusteCtaPF(c, entry, esActual) {
       var usd = c.moneda==='USD';
+      var entryIniAntes = entry ? entry.antes : null, entryIniReal = entry ? entry.real : null;
       openM(makeModal('Editar ajuste — '+etiqCtaPF(c), function(body) {
         if (esActual) {
           addFg(body, 'Saldo real fijado en el ajuste', mkInput('ea-real','number', entry ? entry.real : Math.round(Number(c.saldo_inicial||0)*100)/100));
@@ -7120,6 +7121,8 @@ function vFinanzas() {
         } else {
           body.appendChild(el('div',{style:'font-size:11px;color:#94a3b8;line-height:1.4;margin-bottom:8px'},'Es un ajuste anterior: el saldo ya quedó superado por uno posterior, así que acá solo se edita el motivo.'));
         }
+        var difIni = (entry && entry.antes!=null && !isNaN(Number(entry.antes))) ? Math.round((Number(entry.real)-Number(entry.antes))*100)/100 : '';
+        addFg(body, 'Importe del ajuste (lo que sumó o restó al saldo; negativo si restó)', mkInput('ea-dif','number', difIni, 'Ej: -15000'));
         addFg(body, 'Motivo del ajuste', mkInput('ea-motivo','text', entry ? (entry.motivo||'') : '', 'Ej: intereses del mes, comisión del banco, gasto sin cargar'));
       }, function(foot) {
         foot.appendChild(cancelBtn());
@@ -7136,6 +7139,9 @@ function vFinanzas() {
             if (!entry) { entry = {t:c.saldo_inicial_ts, antes:null, real:Number(c.saldo_inicial||0), motivo:''}; ajustesCtaPF[c.id].push(entry); }
             entry.motivo = motivo;
             if (esActual) entry.real = real;
+            var difTxt = String(gv('ea-dif')==null ? '' : gv('ea-dif')).trim();
+            var difIniTxt = (entryIniAntes!=null && !isNaN(Number(entryIniAntes))) ? String(Math.round((Number(entryIniReal)-Number(entryIniAntes))*100)/100) : '';
+            if (difTxt !== '' && difTxt !== difIniTxt) entry.antes = Math.round((Number(entry.real) - Number(difTxt))*100)/100;
             return guardarAjustesCtaPF();
           }).then(function(){ closeM(); renderAll(); }).catch(function(e){ alert('Error: '+e.message); });
         };
@@ -7167,7 +7173,18 @@ function vFinanzas() {
             }
             a.appendChild(izqA);
             var derA = el('span',{style:'display:flex;align-items:center;gap:8px;white-space:nowrap'});
-            derA.appendChild(el('b',{}, fm(x.e ? Number(x.e.real) : Number(c.saldo_inicial||0))));
+            var realA = x.e ? Number(x.e.real) : Number(c.saldo_inicial||0);
+            var tieneDifA = x.e && x.e.antes!=null && !isNaN(Number(x.e.antes));
+            var colA = el('span',{style:'text-align:right'});
+            if (tieneDifA) {
+              var dA = realA - Number(x.e.antes);
+              colA.appendChild(el('b',{style:'color:'+(dA<0?'#A32D2D':'#3D8A32')}, (dA<0?'−':'+')+fm(Math.abs(dA))));
+              colA.appendChild(el('div',{style:'font-size:10px;font-weight:500;color:#64748B'},'saldo '+fm(realA)));
+            } else {
+              colA.appendChild(el('b',{}, fm(realA)));
+              colA.appendChild(el('div',{style:'font-size:10px;font-weight:500;color:#64748B'},'sin importe cargado'));
+            }
+            derA.appendChild(colA);
             var bEdA = el('button',{class:'btn btnsm',style:'font-size:10px'},'Editar');
             bEdA.onclick = function(){ mEditarAjusteCtaPF(c, x.e || null, esActualAj); };
             derA.appendChild(bEdA);
