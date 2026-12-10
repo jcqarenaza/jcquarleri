@@ -7115,14 +7115,26 @@ function vFinanzas() {
       var usd = c.moneda==='USD';
       var entryIniAntes = entry ? entry.antes : null, entryIniReal = entry ? entry.real : null;
       openM(makeModal('Editar ajuste — '+etiqCtaPF(c), function(body) {
-        if (esActual) {
-          addFg(body, 'Saldo real fijado en el ajuste', mkInput('ea-real','number', entry ? entry.real : Math.round(Number(c.saldo_inicial||0)*100)/100));
-          body.appendChild(el('div',{style:'font-size:11px;color:#94a3b8;line-height:1.4;margin:-4px 0 8px'},'Es el último ajuste: si cambiás el saldo, cambia la base de la cuenta y el saldo actual se recalcula.'));
-        } else {
-          body.appendChild(el('div',{style:'font-size:11px;color:#94a3b8;line-height:1.4;margin-bottom:8px'},'Es un ajuste anterior: el saldo ya quedó superado por uno posterior, así que acá solo se edita el motivo.'));
-        }
         var difIni = (entry && entry.antes!=null && !isNaN(Number(entry.antes))) ? Math.round((Number(entry.real)-Number(entry.antes))*100)/100 : '';
-        addFg(body, 'Importe del ajuste (lo que sumó o restó al saldo; negativo si restó)', mkInput('ea-dif','number', difIni, 'Ej: -15000'));
+        var realIni = entry ? Number(entry.real) : Math.round(Number(c.saldo_inicial||0)*100)/100;
+        var inDif = mkInput('ea-dif','number', difIni, 'Ej: -215190');
+        addFg(body, '1) Importe del ajuste: lo que sumó (+) o restó (−) al saldo', inDif);
+        var inReal = null;
+        if (esActual) {
+          inReal = mkInput('ea-real','number', realIni);
+          addFg(body, '2) Saldo real que quedó después del ajuste (el del banco)', inReal);
+        } else {
+          body.appendChild(el('div',{style:'font-size:11px;color:#94a3b8;line-height:1.4;margin-bottom:8px'},'Es un ajuste anterior: el saldo ya quedó superado por uno posterior, así que acá solo se editan el importe y el motivo.'));
+        }
+        var resumen = el('div',{style:'font-size:12px;font-weight:600;margin:-2px 0 8px;color:#0B6E99'});
+        function fmx(n) { return usd ? 'USD '+(Math.round(n*100)/100) : fmt(Math.round(n)); }
+        function pintarRes() {
+          var d = String(inDif.value).trim(), r = inReal ? String(inReal.value).trim() : String(realIni);
+          if (d === '' || r === '' || isNaN(Number(d)) || isNaN(Number(r))) { resumen.textContent = ''; return; }
+          resumen.textContent = 'Antes del ajuste el saldo era '+fmx(Number(r)-Number(d))+' → ajuste '+(Number(d)<0?'−':'+')+fmx(Math.abs(Number(d)))+' → quedó '+fmx(Number(r))+'.';
+        }
+        inDif.oninput = pintarRes; if (inReal) inReal.oninput = pintarRes; pintarRes();
+        body.appendChild(resumen);
         addFg(body, 'Motivo del ajuste', mkInput('ea-motivo','text', entry ? (entry.motivo||'') : '', 'Ej: intereses del mes, comisión del banco, gasto sin cargar'));
       }, function(foot) {
         foot.appendChild(cancelBtn());
