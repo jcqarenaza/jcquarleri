@@ -7532,12 +7532,16 @@ function vFinanzas() {
       var tok = window._authToken;
       if (!tok) return Promise.reject(new Error('Sesión no válida. Ingresá de nuevo al panel.'));
       var ing = Number(o.ingreso)||0;
-      var datos = datosAsesorPF(m, Number(o.efectivo||0), o.diaDS);
+      // El descubierto (saldo negativo de cuentas en pesos, ej: Santander) hay que cubrirlo: se resta del efectivo con el que arranca el calendario
+      var descAs = cuentasPF.length ? Math.round(descubiertoPF()) : 0;
+      var efecAs = Number(o.efectivo||0) + descAs;
+      var datos = datosAsesorPF(m, efecAs, o.diaDS);
       var hash = hashAsesorPF(datos);
-      if (ing > 0) { datos.ingreso_nuevo = ing; datos.efectivo_antes_del_ingreso = Number(o.efectivo||0) - ing; }
+      if (descAs < 0) { datos.efectivo_bruto_sin_descubierto = Math.round(Number(o.efectivo||0)); datos.descubierto_ya_restado = descAs; }
+      if (ing > 0) { datos.ingreso_nuevo = ing; datos.efectivo_antes_del_ingreso = efecAs - ing; }
       datos.efectivo_origen = 'Calculado por el panel: sueldo depositado + ingresos personales cargados + cobros del negocio cobrados - pagos hechos del mes. No incluye saldo de meses anteriores ni plata que no este cargada en el panel. Todo lo listado en caja_detalle YA esta cobrado/pagado y ya esta sumado/restado en efectivo_hoy: no pidas marcarlo como cobrado ni lo confundas con los cobros pendientes (por_cobrar_negocio), que son otros.';
       if (cuentasPF.length) {
-        datos.efectivo_origen = 'Suma de saldos en pesos de las cuentas de Juan (solo saldos positivos). Cada pago, ingreso y movimiento de plata se registra con su cuenta, asi que los saldos se actualizan solos; se corrigen cuando Juan ajusta una cuenta con su saldo real. El descubierto del Banco Rio (saldo negativo) no es plata disponible: se repite todos los meses, su costo son los intereses, y todo ingreso que entre a esa cuenta se come primero el descubierto. Los dolares disponibles cubren los pagos en USD (ej: Susana) antes de usar pesos.';
+        datos.efectivo_origen = 'Suma de saldos en pesos de las cuentas de Juan (solo saldos positivos). Cada pago, ingreso y movimiento de plata se registra con su cuenta, asi que los saldos se actualizan solos; se corrigen cuando Juan ajusta una cuenta con su saldo real. El descubierto (saldo negativo de cuentas en pesos, ej: Santander) YA esta restado de efectivo_hoy y del calendario (ver descubierto_ya_restado y efectivo_bruto_sin_descubierto): no lo restes dos veces ni digas que el calendario no lo incluye. Su costo son los intereses, y todo ingreso que entre a esa cuenta se come primero el descubierto. Los dolares disponibles cubren los pagos en USD (ej: Susana) antes de usar pesos.';
         datos.cuentas = cuentasPF.filter(function(c){ return !cuentaInactivaPF(c); }).map(function(c){ var sa = saldoCuentaPF(c); return {nombre:etiqCtaPF(c), moneda:c.moneda, saldo:(c.moneda==='USD' ? Math.round(sa*100)/100 : Math.round(sa)), tipo:(c.tipo==='tarjeta' ? 'tarjeta (saldo negativo = consumos nuevos que hay que pagar)' : (c.reservada ? 'reservada (no disponible)' : (sa<0 ? 'descubierto' : 'disponible')))}; });
         datos.descubierto_total = Math.round(descubiertoPF());
         datos.usd_disponibles = Math.round(disponibleUsdPF()*100)/100;
