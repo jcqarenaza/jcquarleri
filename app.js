@@ -7076,6 +7076,14 @@ function vFinanzas() {
         foot.appendChild(ok);
       }));
     }
+    // Historial de ajustes de saldo con su motivo (panel_config, clave 'pf_ajustes_cuenta'): {cuentaId:[{t,antes,real,motivo}]}
+    var ajustesCtaPF = (function(){ var r = (config||[]).find(function(c){ return c.clave==='pf_ajustes_cuenta'; }); if (!r) return {}; try { var v = JSON.parse(r.valor); return (v && typeof v==='object') ? v : {}; } catch(e) { return {}; } })();
+    function guardarAjustesCtaPF() {
+      var val = JSON.stringify(ajustesCtaPF);
+      return sbFetch('panel_config?on_conflict=clave', {method:'POST', body:{clave:'pf_ajustes_cuenta', valor:val}, prefer:'resolution=merge-duplicates,return=minimal'}).then(function(){
+        var r = (config||[]).find(function(c){ return c.clave==='pf_ajustes_cuenta'; }); if (r) r.valor = val; else config.push({clave:'pf_ajustes_cuenta', valor:val});
+      });
+    }
     function mAjustarCuentaPF(c) {
       var calc = saldoCuentaPF(c), usd = c.moneda==='USD';
       openM(makeModal('Ajustar — '+etiqCtaPF(c), function(body) {
@@ -7085,13 +7093,51 @@ function vFinanzas() {
         var dif = el('div',{style:'font-size:12px;font-weight:600;margin:-4px 0 8px'});
         function pintar(){ var d = Number(gv('aj-real')||0) - calc; dif.style.color = Math.abs(d)<1 ? '#3D8A32' : '#A32D2D'; dif.textContent = Math.abs(d)<1 ? 'Coincide con lo cargado.' : 'Hay '+(usd?'USD '+(Math.round(d*100)/100):fmt(Math.round(d)))+' que no se explican con los movimientos cargados (un pago, ingreso o transferencia sin cargar).'; }
         inp.oninput = pintar; pintar(); body.appendChild(dif);
-        body.appendChild(el('div',{style:'font-size:11px;color:#94a3b8;line-height:1.4'},'Al guardar, ese saldo pasa a ser la nueva base de la cuenta, con la hora de ahora.'));
+        addFg(body, 'Motivo del ajuste', mkInput('aj-motivo','text','','Ej: intereses del mes, comisión del banco, gasto sin cargar'));
+        body.appendChild(el('div',{style:'font-size:11px;color:#94a3b8;line-height:1.4'},'Al guardar, ese saldo pasa a ser la nueva base de la cuenta, con la hora de ahora. El motivo queda en el historial de movimientos de la cuenta.'));
       }, function(foot) {
         foot.appendChild(cancelBtn());
         var ok = el('button',{class:'btn btnp'},'Guardar saldo real');
         ok.onclick = function() {
-          var real = Number(gv('aj-real')||0), iso = new Date().toISOString();
-          dbUpd('panel_pf_cuentas', c.id, {saldo_inicial:real, saldo_inicial_ts:iso}).then(function(){ c.saldo_inicial = real; c.saldo_inicial_ts = iso; closeM(); renderAll(); }).catch(function(e){ alert('Error: '+e.message); });
+          var real = Number(gv('aj-real')||0), iso = new Date().toISOString(), motivo = String(gv('aj-motivo')||'').trim();
+          dbUpd('panel_pf_cuentas', c.id, {saldo_inicial:real, saldo_inicial_ts:iso}).then(function(){
+            c.saldo_inicial = real; c.saldo_inicial_ts = iso;
+            if (!ajustesCtaPF[c.id]) ajustesCtaPF[c.id] = [];
+            ajustesCtaPF[c.id].push({t:iso, antes:Math.round(calc*100)/100, real:real, motivo:motivo});
+            return guardarAjustesCtaPF().catch(function(){});
+          }).then(function(){ closeM(); renderAll(); }).catch(function(e){ alert('Error: '+e.message); });
+        };
+        foot.appendChild(ok);
+      }));
+    }
+    // Editar un ajuste ya guardado: el motivo siempre; el saldo real solo del último ajuste (es la base actual de la cuenta)
+    function mEditarAjusteCtaPF(c, entry, esActual) {
+      var usd = c.moneda==='USD';
+      openM(makeModal('Editar ajuste — '+etiqCtaPF(c), function(body) {
+        if (esActual) {
+          addFg(body, 'Saldo real fijado en el ajuste', mkInput('ea-real','number', entry ? entry.real : Math.round(Number(c.saldo_inicial||0)*100)/100));
+          body.appendChild(el('div',{style:'font-size:11px;color:#94a3b8;line-height:1.4;margin:-4px 0 8px'},'Es el último ajuste: si cambiás el saldo, cambia la base de la cuenta y el saldo actual se recalcula.'));
+        } else {
+          body.appendChild(el('div',{style:'font-size:11px;color:#94a3b8;line-height:1.4;margin-bottom:8px'},'Es un ajuste anterior: el saldo ya quedó superado por uno posterior, así que acá solo se edita el motivo.'));
+        }
+        addFg(body, 'Motivo del ajuste', mkInput('ea-motivo','text', entry ? (entry.motivo||'') : '', 'Ej: intereses del mes, comisión del banco, gasto sin cargar'));
+      }, function(foot) {
+        foot.appendChild(cancelBtn());
+        var ok = el('button',{class:'btn btnp'},'Guardar');
+        ok.onclick = function() {
+          var motivo = String(gv('ea-motivo')||'').trim();
+          var real = esActual ? Number(gv('ea-real')||0) : null;
+          var pr = Promise.resolve();
+          if (esActual && Math.abs(real - Number(c.saldo_inicial||0)) > 0.004) {
+            pr = dbUpd('panel_pf_cuentas', c.id, {saldo_inicial:real}).then(function(){ c.saldo_inicial = real; });
+          }
+          pr.then(function(){
+            if (!ajustesCtaPF[c.id]) ajustesCtaPF[c.id] = [];
+            if (!entry) { entry = {t:c.saldo_inicial_ts, antes:null, real:Number(c.saldo_inicial||0), motivo:''}; ajustesCtaPF[c.id].push(entry); }
+            entry.motivo = motivo;
+            if (esActual) entry.real = real;
+            return guardarAjustesCtaPF();
+          }).then(function(){ closeM(); renderAll(); }).catch(function(e){ alert('Error: '+e.message); });
         };
         foot.appendChild(ok);
       }));
@@ -7104,14 +7150,28 @@ function vFinanzas() {
         // saldo corrido: arranca en el saldo base y sigue con lo posterior al ajuste
         var acc = Number(c.saldo_inicial||0);
         lista.filter(function(x){ return !x.previo; }).sort(function(a,b){ return a.t-b.t; }).forEach(function(x){ acc += x.monto; x.saldoDespues = acc; });
-        lista.push({t:ts, ajuste:true, monto:0, det:'Ajuste de saldo'});
+        var logAj = (ajustesCtaPF[c.id]||[]);
+        var tsActualAj = logAj.some(function(e){ return Math.abs(new Date(e.t).getTime()-ts) < 2000; });
+        logAj.forEach(function(e){ lista.push({t:new Date(e.t).getTime(), ajuste:true, monto:0, det:'Ajuste de saldo', e:e}); });
+        if (!tsActualAj) lista.push({t:ts, ajuste:true, monto:0, det:'Ajuste de saldo'});
         lista.sort(function(a,b){ return (b.t-a.t) || (a.ajuste ? 1 : -1); });
         body.appendChild(el('div',{style:'font-size:12px;color:#64748B;margin-bottom:8px'},'Saldo actual: '+fm(acc)+'. Se ve todo el historial; lo anterior al último ajuste ya está incluido en el saldo base y no suma.'));
         lista.forEach(function(x){
           if (x.ajuste) {
             var a = el('div',{style:'display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;color:#0B6E99;background:#E6F4FA;border-radius:6px;padding:6px 8px;margin:6px 0;gap:10px'});
-            a.appendChild(el('span',{}, fmtFechaHoraPF(x.t)+' · ⚖ Ajuste de saldo: se fijó el saldo real'));
-            a.appendChild(el('b',{}, fm(Number(c.saldo_inicial||0))));
+            var izqA = el('span',{}, fmtFechaHoraPF(x.t)+' · ⚖ Ajuste de saldo: se fijó el saldo real');
+            var esActualAj = Math.abs(x.t - ts) < 2000;
+            if (x.e) {
+              var txtDifA = (x.e.antes==null || isNaN(Number(x.e.antes))) ? '' : 'Diferencia '+((Number(x.e.real)-Number(x.e.antes))<0?'−':'+')+fm(Math.abs(Number(x.e.real)-Number(x.e.antes)))+' · ';
+              izqA.appendChild(el('div',{style:'font-weight:500;font-size:11px;color:#0B6E99'}, txtDifA+'Motivo: '+(x.e.motivo || 'sin motivo cargado')));
+            }
+            a.appendChild(izqA);
+            var derA = el('span',{style:'display:flex;align-items:center;gap:8px;white-space:nowrap'});
+            derA.appendChild(el('b',{}, fm(x.e ? Number(x.e.real) : Number(c.saldo_inicial||0))));
+            var bEdA = el('button',{class:'btn btnsm',style:'font-size:10px'},'Editar');
+            bEdA.onclick = function(){ mEditarAjusteCtaPF(c, x.e || null, esActualAj); };
+            derA.appendChild(bEdA);
+            a.appendChild(derA);
             body.appendChild(a); return;
           }
           var f = el('div',{style:'display:flex;justify-content:space-between;font-size:12px;padding:4px 0;border-bottom:1px solid #F1F5F9;gap:10px'+(x.previo?';opacity:.6':'')});
