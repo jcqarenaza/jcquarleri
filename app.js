@@ -5371,7 +5371,19 @@ function vFinanzas() {
           if (Number(g.monto)>0) partes.push(fmt(g.monto));
           if (Number(g.monto_usd)>0) partes.push(fmtMon(g.monto_usd,'USD'));
           tdMonto.textContent = partes.length ? partes.join(' + ') : fmt(0);
-          if (g._tcHoy) tdMonto.appendChild(el('div',{style:'font-size:10px;color:#0C6FA3;font-weight:500'}, fmtMon(g.prestamo_monto,'USD')+' al dólar de hoy ($'+Math.round(tcUSD).toLocaleString('es-AR')+')'));
+          if (g._tcHoy) {
+            // Cuota en USD: los dólares que ya tenés en cuenta la cubren primero, y en pesos queda solo lo que falta (se reparte por fecha entre las cuotas pendientes)
+            var poolUsd = disponibleUsdPF(), cubUsd = 0;
+            gastosPF.filter(function(x){ return x._tcHoy && !x.pagado; }).sort(function(a,b){ return String(a.fecha||'').localeCompare(String(b.fecha||'')); }).some(function(x){
+              var cu = Math.min(poolUsd, Number(x.prestamo_monto||0)); if (x===g) { cubUsd = cu; return true; } poolUsd -= cu; return false;
+            });
+            cubUsd = Math.round(cubUsd*100)/100;
+            if (cubUsd > 0) {
+              var faltaUsd = Math.max(0, Number(g.prestamo_monto) - cubUsd);
+              tdMonto.textContent = fmt(Math.round(faltaUsd*tcUSD));
+              tdMonto.appendChild(el('div',{style:'font-size:10px;color:#0C6FA3;font-weight:500'}, fmtMon(g.prestamo_monto,'USD')+' − '+fmtMon(cubUsd,'USD')+' que tenés = '+fmtMon(faltaUsd,'USD')+' al dólar de hoy ($'+Math.round(tcUSD).toLocaleString('es-AR')+')'));
+            } else tdMonto.appendChild(el('div',{style:'font-size:10px;color:#0C6FA3;font-weight:500'}, fmtMon(g.prestamo_monto,'USD')+' al dólar de hoy ($'+Math.round(tcUSD).toLocaleString('es-AR')+')'));
+          }
           if (Number(g.monto_usd)>0) tdMonto.appendChild(el('div',{style:'font-size:10px;color:#0C6FA3;font-weight:500'}, '≈ '+fmt(eqHoyPF(g.monto_usd))+' hoy'));
           if (tieneNegocio) {
             var partesNeg = [];
