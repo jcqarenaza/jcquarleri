@@ -6923,8 +6923,10 @@ function vFinanzas() {
         keys.forEach(function(k){
           var venc = cfg ? vencFechaTjPF(c,k) : null;
           if (venc && venc < hoyF) return;
-          var x = mp[k] || {cons:0, pag:0}, real = (resumenesTjPF[c.id]||{})[k], base = real || Math.max(0, x.cons - x.pag);
-          if (!(base > 0) && !real) return;
+          var x = mp[k] || {cons:0, pag:0}, real = (resumenesTjPF[c.id]||{})[k], deudaTj = Math.max(0, -saldoCuentaPF(c));
+          // con resumen real: se resta lo ya pagado a la tarjeta; y si la tarjeta ya no tiene deuda (se pago el resumen) no queda nada a pagar
+          var base = real ? (deudaTj > 0.5 ? Math.max(0, real - x.pag) : 0) : Math.max(0, x.cons - x.pag);
+          if (!(base > 0)) return;
           var ars = convPF(base, mon, 'ARS'); total += ars;
           fila('💳 '+c.nombre+' · '+(cfg ? 'vence '+ddmmPF(venc) : 'consumo de '+ymEtiqPF(k))+(real?' (resumen real)':''), c.moneda==='USD' ? 'USD '+(Math.round(base*100)/100)+' ≈ '+fmt(Math.round(ars)) : fmt(Math.round(ars)));
         });
@@ -7553,7 +7555,7 @@ function vFinanzas() {
             var mp = tjMesesPF(c), ciclos = [];
             Object.keys(mp).sort().forEach(function(k){
               // igual que en Tarjetas: si cargaste el resumen real de ese ciclo, vale ese monto y no el consumo sumado
-              var real = (resumenesTjPF[c.id]||{})[k], base = real || mp[k].cons, pend = base - mp[k].pag; if (!(pend > 0.5)) return;
+              var real = (resumenesTjPF[c.id]||{})[k], base = real || mp[k].cons, pend = base - mp[k].pag; if (real && Math.max(0, -saldoCuentaPF(c)) <= 0.5) pend = 0; if (!(pend > 0.5)) return;
               var cf = cierreFechaTjPF(c,k), vf = vencFechaTjPF(c,k);
               ciclos.push({cierre:cf, vence:vf, consumo:Math.round(base*100)/100, resumen_real:!!real, pagado:Math.round(mp[k].pag*100)/100, pendiente:Math.round(pend*100)/100, estado:(cf && cf >= hoyC) ? 'en curso, todavia no cerro' : 'cerrado, se paga en el vencimiento'});
             });
