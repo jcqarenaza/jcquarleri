@@ -8687,6 +8687,24 @@ function vFinanzas() {
             : (deuda>0 ? 'Le falta poner a Emilse ' : 'Le falta poner a Juan Cruz ')+fmt(deudaAbs)+' para quedar parejos · cada uno tendría que haber puesto '+fmt(mitad)+' (Emilse puso '+fmt(totalIngPrev)+' y Juan '+fmt(aporteJuan)+').';
           kpiRow.parentNode.insertBefore(el('div',{style:'font-size:12px;color:#64748B;margin:-4px 2px 14px;line-height:1.5'}, txtDif), kpiRow.nextSibling);
         }
+        // Saldo del mes anterior: lo que quedo sin compensar entre Emilse y Juan Cruz el mes previo se arrastra a este
+        var saldoAntTxt = '';
+        (function(){
+          var kp = key.split('-'), ky = Number(kp[0]), km = Number(kp[1]);
+          var prevKey = km===1 ? (ky-1)+'-12' : ky+'-'+(km-1);
+          var gPrev = gastosPedrito.filter(function(g){ return g.mes_id===prevKey; }).reduce(function(s,g){ return s+Number(g.monto||0); },0);
+          var iPrev = ingresosPF.filter(function(i){ return i.mes_id===prevKey && (i.categoria==='Pedrito'||i.categoria==='Alimentos'); }).reduce(function(s,i){ return s+Number(i.monto||0); },0);
+          if (!(gPrev>0) && !(iPrev>0)) return;
+          var dPrev = Math.round((gPrev - iPrev) - gPrev/2);   // > 0: Juan puso de mas (Emilse le debe); < 0: Emilse puso de mas
+          var dAct = totalMes>0 ? Math.round((totalMes - totalIngPrev) - totalMes/2) : 0;
+          var nomPrev = MESES_NOM[Number(prevKey.split('-')[1])];
+          var txtPrev = Math.abs(dPrev) < 1 ? 'Saldo de '+nomPrev+': quedaron parejos.' : 'Saldo de '+nomPrev+': '+(dPrev>0 ? 'Emilse le quedó debiendo a Juan Cruz ' : 'Juan Cruz le quedó debiendo a Emilse ')+fmt(Math.abs(dPrev))+'.';
+          var tot = dAct + dPrev;
+          var txtTot = Math.abs(tot) < 1 ? ' Con el saldo anterior, quedan parejos.' : ' Con el saldo anterior, '+(tot>0 ? 'a Emilse le falta poner ' : 'a Juan Cruz le falta poner ')+fmt(Math.abs(tot))+' para quedar parejos.';
+          saldoAntTxt = (txtPrev + (totalMes>0 ? txtTot : '')).trim();
+          var box = el('div',{style:'font-size:12px;color:#334155;margin:-6px 0 14px;padding:8px 12px;background:#F8FAFC;border:.5px solid #E2E8F0;border-radius:8px;line-height:1.5'}, txtPrev + (totalMes>0 ? txtTot : ''));
+          kpiRow.parentNode.insertBefore(box, (totalMes>0 && kpiRow.nextSibling) ? kpiRow.nextSibling.nextSibling : kpiRow.nextSibling);
+        })();
 
         var tblCard = el('div',{class:'card'});
         if (!gastosMes.length) { tblCard.appendChild(el('div',{class:'emp'},'Sin gastos para este mes.')); }
@@ -8712,7 +8730,7 @@ function vFinanzas() {
         }
 
         var parts2 = key.split('-');
-        btnPrint.onclick = function(){ imprimirPedrito(gastosMes, ingPrev, totalMes, totalIngPrev, diferencia, Number(parts2[1]), Number(parts2[0])); };
+        btnPrint.onclick = function(){ imprimirPedrito(gastosMes, ingPrev, totalMes, totalIngPrev, 0, Number(parts2[1]), Number(parts2[0]), saldoAntTxt); };
       }
 
       if (anios.length) renderMesesDelAnio(anioSel);
@@ -8785,7 +8803,7 @@ function vFinanzas() {
       var w=window.open('','_blank'); w.document.write(html); w.document.close(); setTimeout(function(){w.print();},500);
     }
 
-    function imprimirPedrito(gastos, ingresos, total, totalIng, diferencia, mes, anio) {
+    function imprimirPedrito(gastos, ingresos, total, totalIng, diferencia, mes, anio, saldoAnt) {
       var MN = ['','Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
       var filas = gastos.sort(function(a,b){return Number(b.monto)-Number(a.monto);}).map(function(g){
         return '<tr><td style="padding:12px 16px;border-bottom:1px solid #f0f0f0;font-size:14px;color:#1a2e4a">'+(g.concepto||'-')+'</td>'+
@@ -8825,6 +8843,7 @@ function vFinanzas() {
         '<div class="section-title">Aportes de Emilse</div>'+
         '<table><thead><tr><th>Concepto</th><th style="text-align:right">Monto</th></tr></thead><tbody>'+filasIng+'</tbody></table>'+
         '<div class="balance"><span style="font-size:13px;color:#64748B;font-weight:500">A cargo Juan Cruz (gastos − aporte Emilse)</span><span style="font-size:20px;font-weight:800;color:#0B9EDA">$'+Number(Math.max(0,total-totalIng)).toLocaleString('es-AR')+'</span></div>'+
+        (saldoAnt ? '<div style="padding:14px 20px;font-size:13px;color:#334155;line-height:1.5;border-top:1px solid #f0f0f0"><b>Saldo del mes anterior:</b> '+String(saldoAnt).replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</div>' : '')+
         '<div class="footer">Generado por QP C&IA \u00B7 '+new Date().toLocaleDateString('es-AR')+'</div></div></body></html>';
       var w=window.open('','_blank'); w.document.write(html); w.document.close(); setTimeout(function(){w.print();},500);
     }
