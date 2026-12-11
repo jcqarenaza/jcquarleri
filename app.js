@@ -8677,36 +8677,44 @@ function vFinanzas() {
         // Saldo del mes anterior: lo que quedo sin compensar entre Emilse y Juan Cruz el mes previo se suma a lo que puso cada uno este mes
         var kp = key.split('-'), ky = Number(kp[0]), km = Number(kp[1]);
         var prevKey = km===1 ? (ky-1)+'-12' : ky+'-'+(km-1);
-        var gPrev = gastosPedrito.filter(function(g){ return g.mes_id===prevKey; }).reduce(function(s,g){ return s+Number(g.monto||0); },0);
-        var iPrev = ingresosPF.filter(function(i){ return i.mes_id===prevKey && (i.categoria==='Pedrito'||i.categoria==='Alimentos'); }).reduce(function(s,i){ return s+Number(i.monto||0); },0);
-        var dPrev = (gPrev>0 || iPrev>0) ? Math.round((gPrev - iPrev) - gPrev/2) : 0;   // > 0: Juan puso de mas el mes anterior; < 0: Emilse puso de mas
-        var nomPrev = MESES_NOM[Number(prevKey.split('-')[1])];
-        var extraJuan = dPrev > 0 ? dPrev : 0, extraEmi = dPrev < 0 ? -dPrev : 0;
-        var kpiRow = el('div',{style:'display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px'});
-        [{label:'Total gastos',val:fmt(totalMes),color:'#1a2e4a',bg:'#F0F9FF',border:'#BAE6FD'},
-         {label:'Aporte Emilse',val:fmt(totalIngPrev),sub:'',color:'#3D8A32',bg:'#EDF7EA',border:'#BBF7D0'},
-         {label:'A cargo Juan Cruz',val:fmt(aCargoJuan),sub:'',color:'#0B9EDA',bg:'#F0F9FF',border:'#BAE6FD'},
-        ].forEach(function(k){ var box=el('div',{style:'background:'+k.bg+';border:.5px solid '+k.border+';border-radius:10px;padding:14px 16px'}); box.appendChild(el('div',{style:'font-size:11px;color:#64748B;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px'},k.label)); box.appendChild(el('div',{style:'font-size:20px;font-weight:700;color:'+k.color},k.val)); if (k.sub) box.appendChild(el('div',{style:'font-size:11px;color:#64748B;margin-top:3px'},k.sub)); kpiRow.appendChild(box); });
-        mesContent.appendChild(kpiRow);
-        // Cuenta de la mitad: cada uno tendria que poner la mitad del total; se ve la diferencia de cada uno, el saldo del mes anterior y lo que queda por transferir
-        var saldoAntTxt = '';
-        if (totalMes > 0 || Math.abs(dPrev) >= 1) {
-          var mitad = Math.round(totalMes/2), aporteJ = Math.round(aCargoJuan), aporteE = Math.round(totalIngPrev);
-          var difE = aporteE - mitad, difJ = aporteJ - mitad;      // > 0: puso de mas; < 0: puso de menos
-          var neto = difJ + dPrev;                                  // > 0: Emilse le debe a Juan; < 0: Juan le debe a Emilse
-          function filaP(txt, val, col) { var f = el('div',{style:'display:flex;justify-content:space-between;gap:10px;padding:3px 0'}); f.appendChild(el('span',{},txt)); f.appendChild(el('b',{style:col?'color:'+col:''},val)); return f; }
-          function dif(n) { return Math.abs(n) < 1 ? 'parejo' : (n>0 ? fmt(n)+' de más' : fmt(-n)+' de menos'); }
-          var caja = el('div',{style:'font-size:12px;color:#334155;margin:-4px 0 14px;padding:10px 14px;background:#F8FAFC;border:.5px solid #E2E8F0;border-radius:8px;line-height:1.5'});
-          caja.appendChild(filaP('Total gastos ÷ 2 (lo que le toca poner a cada uno)', fmt(mitad)));
-          caja.appendChild(filaP('Emilse puso '+fmt(aporteE), dif(difE), difE>=0 ? '#3D8A32' : '#A32D2D'));
-          caja.appendChild(filaP('Juan Cruz puso '+fmt(aporteJ), dif(difJ), difJ>=0 ? '#3D8A32' : '#A32D2D'));
-          if (Math.abs(dPrev) >= 1) caja.appendChild(filaP('Saldo de '+nomPrev+': '+(dPrev>0 ? 'Emilse le debía a Juan Cruz' : 'Juan Cruz le debía a Emilse'), fmt(Math.abs(dPrev))));
-          var resTxt = Math.abs(neto) < 1 ? 'Quedan parejos, no hay nada para transferir.' : (neto>0 ? 'Emilse le debe a Juan Cruz ' : 'Juan Cruz le debe a Emilse ')+fmt(Math.abs(neto))+' (se transfiere o queda a favor para el mes que viene).';
-          var fr = el('div',{style:'margin-top:6px;padding-top:6px;border-top:1px solid #E2E8F0;font-weight:600;color:#1a2e4a'}, resTxt);
-          caja.appendChild(fr);
-          saldoAntTxt = (Math.abs(dPrev) >= 1 ? 'Saldo de '+nomPrev+': '+(dPrev>0 ? 'Emilse le debía a Juan Cruz ' : 'Juan Cruz le debía a Emilse ')+fmt(Math.abs(dPrev))+'. ' : '') + 'Cada uno tenía que poner '+fmt(mitad)+' (Emilse puso '+fmt(aporteE)+', Juan Cruz '+fmt(aporteJ)+'). '+resTxt;
-          kpiRow.parentNode.insertBefore(caja, kpiRow.nextSibling);
+        // El saldo se arrastra mes a mes (lo que quedo de noviembre, mas lo de diciembre, etc.) desde este mes de inicio; antes se considera saldado
+        var INICIO_SALDO_PEDRITO = 2026*12 + 11;
+        function saldoPrevPedritoPF(k) {
+          var pk = k.split('-'), py = Number(pk[0]), pm = Number(pk[1]);
+          if (py*12 + pm <= INICIO_SALDO_PEDRITO) return 0;
+          var kAnt = pm===1 ? (py-1)+'-12' : py+'-'+(pm-1);
+          var g = gastosPedrito.filter(function(x){ return x.mes_id===kAnt; }).reduce(function(s2,x){ return s2+Number(x.monto||0); },0);
+          var i = ingresosPF.filter(function(x){ return x.mes_id===kAnt && (x.categoria==='Pedrito'||x.categoria==='Alimentos'); }).reduce(function(s2,x){ return s2+Number(x.monto||0); },0);
+          if (!(g>0) && !(i>0)) return saldoPrevPedritoPF(kAnt);
+          return Math.round((g - i) - g/2) + saldoPrevPedritoPF(kAnt);   // > 0: Juan puso de mas; < 0: Emilse puso de mas
         }
+        var dPrev = saldoPrevPedritoPF(key);
+        var nomPrev = MESES_NOM[Number(prevKey.split('-')[1])];
+        // Cada uno aporta lo que puso mas/menos el saldo del mes anterior (a favor suma, en contra resta): asi los dos aportes suman el total de gastos
+        var mitad = Math.round(totalMes/2), pusoE = Math.round(totalIngPrev), pusoJ = Math.round(aCargoJuan);
+        var aporteE = pusoE - dPrev, aporteJ = pusoJ + dPrev;          // dPrev > 0: Juan tenia saldo a favor (Emilse le debia)
+        var difJ = aporteJ - mitad, difE = -difJ;                       // > 0: de mas; < 0: de menos (los dos suman el total, la diferencia es la misma para ambos)
+        var saldoE = -dPrev, saldoJ = dPrev;                           // saldo del mes anterior de cada uno (+ a favor, - en contra)
+        var hayPrev = Math.abs(dPrev) >= 1;
+        function filaK(txt, val, cls) { var f = el('div',{style:'display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:1px 0;color:#64748B'}); f.appendChild(el('span',{},txt)); f.appendChild(el('span',{style:cls ? 'color:'+cls : ''},val)); return f; }
+        function sg(n) { return (n>=0 ? '+' : '−')+fmt(Math.abs(n)); }
+        function tarjetaK(label, val, color, bg, border, filas) { var box=el('div',{style:'background:'+bg+';border:.5px solid '+border+';border-radius:10px;padding:14px 16px'}); box.appendChild(el('div',{style:'font-size:11px;color:#64748B;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px'},label)); box.appendChild(el('div',{style:'font-size:20px;font-weight:700;color:'+color+';margin-bottom:4px'},val)); (filas||[]).forEach(function(f){ box.appendChild(f); }); return box; }
+        var kpiRow = el('div',{style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-bottom:14px'});
+        kpiRow.appendChild(tarjetaK('Total gastos', fmt(totalMes), '#1a2e4a', '#F0F9FF', '#BAE6FD', [filaK('Mitad de cada uno', fmt(mitad))]));
+        function filasPersona(puso, saldo, dif) {
+          var fs = [filaK('Puso', fmt(puso))];
+          if (hayPrev) fs.push(filaK('Saldo '+nomPrev+(saldo>0 ? ' (a favor)' : ' (debía)'), sg(saldo), saldo>0 ? '#3D8A32' : '#A32D2D'));
+          fs.push(filaK('Vs. su mitad', Math.abs(dif) < 1 ? 'parejo' : sg(dif), Math.abs(dif) < 1 ? '' : (dif>0 ? '#3D8A32' : '#A32D2D')));
+          return fs;
+        }
+        kpiRow.appendChild(tarjetaK('Aporte Emilse', fmt(aporteE), '#3D8A32', '#EDF7EA', '#BBF7D0', filasPersona(pusoE, saldoE, difE)));
+        kpiRow.appendChild(tarjetaK('Aporte Juan Cruz', fmt(aporteJ), '#0B9EDA', '#F0F9FF', '#BAE6FD', filasPersona(pusoJ, saldoJ, difJ)));
+        var netoJ = difJ;   // < 0: Juan le debe a Emilse; > 0: Emilse le debe a Juan
+        var resK = Math.abs(netoJ) < 1 ? 'Parejos' : fmt(Math.abs(netoJ));
+        var resSub = Math.abs(netoJ) < 1 ? 'No hay nada para transferir' : (netoJ<0 ? 'Juan Cruz le debe a Emilse' : 'Emilse le debe a Juan Cruz');
+        kpiRow.appendChild(tarjetaK('A transferir', resK, '#92400E', '#FFFBEB', '#FDE68A', [filaK(resSub, '')]));
+        mesContent.appendChild(kpiRow);
+        var saldoAntTxt = 'Total '+fmt(totalMes)+' · mitad de cada uno '+fmt(mitad)+'. Emilse puso '+fmt(pusoE)+(hayPrev ? ' (saldo de '+nomPrev+' '+sg(saldoE)+')' : '')+' y aportó '+fmt(aporteE)+'; Juan Cruz puso '+fmt(pusoJ)+(hayPrev ? ' (saldo de '+nomPrev+' '+sg(saldoJ)+')' : '')+' y aportó '+fmt(aporteJ)+'. '+(Math.abs(netoJ) < 1 ? 'Quedan parejos.' : (netoJ<0 ? 'Juan Cruz le debe a Emilse ' : 'Emilse le debe a Juan Cruz ')+fmt(Math.abs(netoJ))+'.');
 
         var tblCard = el('div',{class:'card'});
         if (!gastosMes.length) { tblCard.appendChild(el('div',{class:'emp'},'Sin gastos para este mes.')); }
@@ -8845,7 +8853,7 @@ function vFinanzas() {
         '<div class="section-title">Aportes de Emilse</div>'+
         '<table><thead><tr><th>Concepto</th><th style="text-align:right">Monto</th></tr></thead><tbody>'+filasIng+'</tbody></table>'+
         '<div class="balance"><span style="font-size:13px;color:#64748B;font-weight:500">A cargo Juan Cruz (gastos − aporte Emilse)</span><span style="font-size:20px;font-weight:800;color:#0B9EDA">$'+Number(Math.max(0,total-totalIng)).toLocaleString('es-AR')+'</span></div>'+
-        (saldoAnt ? '<div style="padding:14px 20px;font-size:13px;color:#334155;line-height:1.5;border-top:1px solid #f0f0f0"><b>Saldo del mes anterior:</b> '+String(saldoAnt).replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</div>' : '')+
+        (saldoAnt ? '<div style="padding:14px 20px;font-size:13px;color:#334155;line-height:1.5;border-top:1px solid #f0f0f0"><b>Cuenta de aportes:</b> '+String(saldoAnt).replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</div>' : '')+
         '<div class="footer">Generado por QP C&IA \u00B7 '+new Date().toLocaleDateString('es-AR')+'</div></div></body></html>';
       var w=window.open('','_blank'); w.document.write(html); w.document.close(); setTimeout(function(){w.print();},500);
     }
