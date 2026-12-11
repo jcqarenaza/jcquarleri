@@ -8684,19 +8684,28 @@ function vFinanzas() {
         var extraJuan = dPrev > 0 ? dPrev : 0, extraEmi = dPrev < 0 ? -dPrev : 0;
         var kpiRow = el('div',{style:'display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px'});
         [{label:'Total gastos',val:fmt(totalMes),color:'#1a2e4a',bg:'#F0F9FF',border:'#BAE6FD'},
-         {label:'Aporte Emilse',val:fmt(totalIngPrev+extraEmi),sub:extraEmi>0 ? 'Saldo '+nomPrev+' '+fmt(extraEmi)+' + este mes '+fmt(totalIngPrev) : '',color:'#3D8A32',bg:'#EDF7EA',border:'#BBF7D0'},
-         {label:'A cargo Juan Cruz',val:fmt(aCargoJuan+extraJuan),sub:extraJuan>0 ? 'Saldo '+nomPrev+' '+fmt(extraJuan)+' + este mes '+fmt(aCargoJuan) : '',color:'#0B9EDA',bg:'#F0F9FF',border:'#BAE6FD'},
+         {label:'Aporte Emilse',val:fmt(totalIngPrev),sub:'',color:'#3D8A32',bg:'#EDF7EA',border:'#BBF7D0'},
+         {label:'A cargo Juan Cruz',val:fmt(aCargoJuan),sub:'',color:'#0B9EDA',bg:'#F0F9FF',border:'#BAE6FD'},
         ].forEach(function(k){ var box=el('div',{style:'background:'+k.bg+';border:.5px solid '+k.border+';border-radius:10px;padding:14px 16px'}); box.appendChild(el('div',{style:'font-size:11px;color:#64748B;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px'},k.label)); box.appendChild(el('div',{style:'font-size:20px;font-weight:700;color:'+k.color},k.val)); if (k.sub) box.appendChild(el('div',{style:'font-size:11px;color:#64748B;margin-top:3px'},k.sub)); kpiRow.appendChild(box); });
         mesContent.appendChild(kpiRow);
-        // Informativo: lo que hay que compensar para que cada uno haya puesto la mitad del total
+        // Cuenta de la mitad: cada uno tendria que poner la mitad del total; se ve la diferencia de cada uno, el saldo del mes anterior y lo que queda por transferir
         var saldoAntTxt = '';
-        if (totalMes > 0) {
-          var aporteJuanT = Math.round(aCargoJuan + extraJuan), aporteEmiT = Math.round(totalIngPrev + extraEmi), mitad = Math.round(totalMes/2);
-          var falta = mitad - aporteJuanT + extraEmi;   // > 0: le falta poner a Juan; < 0: le falta poner a Emilse
-          var txtDif = Math.abs(falta) < 1 ? 'Aportes parejos: cada uno puso '+fmt(mitad)+'.'
-            : (falta>0 ? 'Le falta poner a Juan Cruz ' : 'Le falta poner a Emilse ')+fmt(Math.abs(falta))+' para quedar parejos · cada uno tendría que haber puesto '+fmt(mitad)+' (Emilse puso '+fmt(aporteEmiT)+(extraEmi>0 ? ', con el saldo de '+nomPrev : '')+' y Juan '+fmt(aporteJuanT)+(extraJuan>0 ? ', con el saldo de '+nomPrev : '')+').';
-          saldoAntTxt = (extraJuan>0 || extraEmi>0) ? txtDif : '';
-          kpiRow.parentNode.insertBefore(el('div',{style:'font-size:12px;color:#64748B;margin:-4px 2px 14px;line-height:1.5'}, txtDif), kpiRow.nextSibling);
+        if (totalMes > 0 || Math.abs(dPrev) >= 1) {
+          var mitad = Math.round(totalMes/2), aporteJ = Math.round(aCargoJuan), aporteE = Math.round(totalIngPrev);
+          var difE = aporteE - mitad, difJ = aporteJ - mitad;      // > 0: puso de mas; < 0: puso de menos
+          var neto = difJ + dPrev;                                  // > 0: Emilse le debe a Juan; < 0: Juan le debe a Emilse
+          function filaP(txt, val, col) { var f = el('div',{style:'display:flex;justify-content:space-between;gap:10px;padding:3px 0'}); f.appendChild(el('span',{},txt)); f.appendChild(el('b',{style:col?'color:'+col:''},val)); return f; }
+          function dif(n) { return Math.abs(n) < 1 ? 'parejo' : (n>0 ? fmt(n)+' de más' : fmt(-n)+' de menos'); }
+          var caja = el('div',{style:'font-size:12px;color:#334155;margin:-4px 0 14px;padding:10px 14px;background:#F8FAFC;border:.5px solid #E2E8F0;border-radius:8px;line-height:1.5'});
+          caja.appendChild(filaP('Total gastos ÷ 2 (lo que le toca poner a cada uno)', fmt(mitad)));
+          caja.appendChild(filaP('Emilse puso '+fmt(aporteE), dif(difE), difE>=0 ? '#3D8A32' : '#A32D2D'));
+          caja.appendChild(filaP('Juan Cruz puso '+fmt(aporteJ), dif(difJ), difJ>=0 ? '#3D8A32' : '#A32D2D'));
+          if (Math.abs(dPrev) >= 1) caja.appendChild(filaP('Saldo de '+nomPrev+': '+(dPrev>0 ? 'Emilse le debía a Juan Cruz' : 'Juan Cruz le debía a Emilse'), fmt(Math.abs(dPrev))));
+          var resTxt = Math.abs(neto) < 1 ? 'Quedan parejos, no hay nada para transferir.' : (neto>0 ? 'Emilse le debe a Juan Cruz ' : 'Juan Cruz le debe a Emilse ')+fmt(Math.abs(neto))+' (se transfiere o queda a favor para el mes que viene).';
+          var fr = el('div',{style:'margin-top:6px;padding-top:6px;border-top:1px solid #E2E8F0;font-weight:600;color:#1a2e4a'}, resTxt);
+          caja.appendChild(fr);
+          saldoAntTxt = (Math.abs(dPrev) >= 1 ? 'Saldo de '+nomPrev+': '+(dPrev>0 ? 'Emilse le debía a Juan Cruz ' : 'Juan Cruz le debía a Emilse ')+fmt(Math.abs(dPrev))+'. ' : '') + 'Cada uno tenía que poner '+fmt(mitad)+' (Emilse puso '+fmt(aporteE)+', Juan Cruz '+fmt(aporteJ)+'). '+resTxt;
+          kpiRow.parentNode.insertBefore(caja, kpiRow.nextSibling);
         }
 
         var tblCard = el('div',{class:'card'});
