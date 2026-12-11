@@ -5644,6 +5644,12 @@ function vFinanzas() {
         mkRow2(body, mkFg('Pesos personal (ARS)', mkInput('egpf-monto','number',g.monto||0)), mkFg('Pesos negocio (ARS)', mkInput('egpf-montoneg','number',g.monto_negocio||'')));
         mkRow2(body, mkFg('USD personal', mkInput('egpf-montousd','number',g.monto_usd||'')), mkFg('USD negocio', mkInput('egpf-montousdneg','number',g.monto_usd_negocio||'')));
         addFg(body, 'Fecha', mkInput('egpf-fecha','date',g.fecha?g.fecha.slice(0,10):''));
+        // Gasto ya pagado desde una cuenta: al cambiar el monto se pregunta de que cuenta sale, porque la cuenta se recalcula con el monto nuevo
+        if (g.pagado && cuentasPF.length && !(g._entregas||[]).length) {
+          var monEg = (Number(g.monto_usd||0)>0 && !(Number(g.monto||0)>0)) ? 'USD' : 'ARS';
+          addFg(body, 'Cuenta de la que salió el pago', selCuentaPF('egpf-cuenta', g.cuenta_id||'', monEg));
+          body.appendChild(el('div',{style:'font-size:11px;color:#64748B;margin-top:-4px;margin-bottom:6px;line-height:1.4'},'Si cambiás el monto, la cuenta se recalcula con el valor nuevo (si el pago es posterior al último ajuste de esa cuenta). Elegí la cuenta de la que salió la plata realmente.'));
+        }
         if (esCombustiblePF(g)) addFg(body, 'Litros aprox.', mkInput('egpf-litros','number',litrosGastoPF(g)||'','ej: 30'));
         if (g.categoria==='Tarjetas' || g.tipo==='tarjeta') addFg(body, 'Pago mínimo del resumen (ARS)', mkInput('egpf-min','number',minimoGastoPF(g)||'','lo ves al cierre de la tarjeta'));
       }, function(foot) {
@@ -5652,6 +5658,7 @@ function vFinanzas() {
         ok.onclick = function() {
           var concEd = gv('egpf-conc'); if (ge('egpf-litros')) concEd = conLitrosPF(concEd, Number(gv('egpf-litros')||0));
           var body2 = {concepto:concEd, categoria:gv('egpf-cat'), tipo:gv('egpf-tipo'), monto:Number(gv('egpf-monto')||0), monto_usd:Number(gv('egpf-montousd')||0), monto_negocio:Number(gv('egpf-montoneg')||0), monto_usd_negocio:Number(gv('egpf-montousdneg')||0), fecha:gv('egpf-fecha')||null};
+          if (ge('egpf-cuenta')) { var ctaNew = gv('egpf-cuenta') || null; if ((ctaNew||null) !== (g.cuenta_id||null)) body2.cuenta_id = ctaNew; }
           ok.disabled = true; ok.textContent = 'Guardando...';
           var minP = ge('egpf-min') ? Number(gv('egpf-min')||0) : null;
           dbUpd('panel_pf_gastos', g.id, body2)
