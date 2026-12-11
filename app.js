@@ -8674,33 +8674,30 @@ function vFinanzas() {
         var ingPrev = ingresosPF.filter(function(i){ return i.mes_id===key && (i.categoria==='Pedrito'||i.categoria==='Alimentos'); });
         var totalIngPrev = ingPrev.reduce(function(s,i){return s+Number(i.monto||0);},0);
         var aCargoJuan = Math.max(0, totalMes - totalIngPrev);
+        // Saldo del mes anterior: lo que quedo sin compensar entre Emilse y Juan Cruz el mes previo se suma a lo que puso cada uno este mes
+        var kp = key.split('-'), ky = Number(kp[0]), km = Number(kp[1]);
+        var prevKey = km===1 ? (ky-1)+'-12' : ky+'-'+(km-1);
+        var gPrev = gastosPedrito.filter(function(g){ return g.mes_id===prevKey; }).reduce(function(s,g){ return s+Number(g.monto||0); },0);
+        var iPrev = ingresosPF.filter(function(i){ return i.mes_id===prevKey && (i.categoria==='Pedrito'||i.categoria==='Alimentos'); }).reduce(function(s,i){ return s+Number(i.monto||0); },0);
+        var dPrev = (gPrev>0 || iPrev>0) ? Math.round((gPrev - iPrev) - gPrev/2) : 0;   // > 0: Juan puso de mas el mes anterior; < 0: Emilse puso de mas
+        var nomPrev = MESES_NOM[Number(prevKey.split('-')[1])];
+        var extraJuan = dPrev > 0 ? dPrev : 0, extraEmi = dPrev < 0 ? -dPrev : 0;
         var kpiRow = el('div',{style:'display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px'});
         [{label:'Total gastos',val:fmt(totalMes),color:'#1a2e4a',bg:'#F0F9FF',border:'#BAE6FD'},
-         {label:'Aporte Emilse',val:fmt(totalIngPrev),color:'#3D8A32',bg:'#EDF7EA',border:'#BBF7D0'},
-         {label:'A cargo Juan Cruz',val:fmt(aCargoJuan),color:'#0B9EDA',bg:'#F0F9FF',border:'#BAE6FD'},
-        ].forEach(function(k){ var box=el('div',{style:'background:'+k.bg+';border:.5px solid '+k.border+';border-radius:10px;padding:14px 16px'}); box.appendChild(el('div',{style:'font-size:11px;color:#64748B;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px'},k.label)); box.appendChild(el('div',{style:'font-size:20px;font-weight:700;color:'+k.color},k.val)); kpiRow.appendChild(box); });
+         {label:'Aporte Emilse',val:fmt(totalIngPrev+extraEmi),sub:extraEmi>0 ? 'Saldo '+nomPrev+' '+fmt(extraEmi)+' + este mes '+fmt(totalIngPrev) : '',color:'#3D8A32',bg:'#EDF7EA',border:'#BBF7D0'},
+         {label:'A cargo Juan Cruz',val:fmt(aCargoJuan+extraJuan),sub:extraJuan>0 ? 'Saldo '+nomPrev+' '+fmt(extraJuan)+' + este mes '+fmt(aCargoJuan) : '',color:'#0B9EDA',bg:'#F0F9FF',border:'#BAE6FD'},
+        ].forEach(function(k){ var box=el('div',{style:'background:'+k.bg+';border:.5px solid '+k.border+';border-radius:10px;padding:14px 16px'}); box.appendChild(el('div',{style:'font-size:11px;color:#64748B;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px'},k.label)); box.appendChild(el('div',{style:'font-size:20px;font-weight:700;color:'+k.color},k.val)); if (k.sub) box.appendChild(el('div',{style:'font-size:11px;color:#64748B;margin-top:3px'},k.sub)); kpiRow.appendChild(box); });
         mesContent.appendChild(kpiRow);
-        // Informativo: lo que hay que compensar para que cada uno haya puesto la mitad del total, ya con el saldo que quedo del mes anterior
+        // Informativo: lo que hay que compensar para que cada uno haya puesto la mitad del total
         var saldoAntTxt = '';
-        (function(){
-          var kp = key.split('-'), ky = Number(kp[0]), km = Number(kp[1]);
-          var prevKey = km===1 ? (ky-1)+'-12' : ky+'-'+(km-1);
-          var gPrev = gastosPedrito.filter(function(g){ return g.mes_id===prevKey; }).reduce(function(s,g){ return s+Number(g.monto||0); },0);
-          var iPrev = ingresosPF.filter(function(i){ return i.mes_id===prevKey && (i.categoria==='Pedrito'||i.categoria==='Alimentos'); }).reduce(function(s,i){ return s+Number(i.monto||0); },0);
-          var hayPrev = gPrev>0 || iPrev>0;
-          var dPrev = hayPrev ? Math.round((gPrev - iPrev) - gPrev/2) : 0;   // > 0: Juan puso de mas el mes anterior (Emilse le debe); < 0: Emilse puso de mas
-          var nomPrev = MESES_NOM[Number(prevKey.split('-')[1])];
-          if (!(totalMes > 0) && Math.abs(dPrev) < 1) return;
-          var aporteJuan = Math.round(totalMes - totalIngPrev), mitad = Math.round(totalMes/2);
-          // cada uno tendria que haber puesto la mitad, corrida por el saldo anterior: Emilse pone ademas lo que quedo debiendo (o menos si puso de mas)
-          var tgtEmi = mitad + dPrev, tgtJuan = mitad - dPrev;
-          var falta = tgtJuan - aporteJuan;   // > 0: le falta poner a Juan; < 0: le falta poner a Emilse
-          var pref = Math.abs(dPrev) < 1 ? '' : 'Incluye el saldo de '+nomPrev+' ('+(dPrev>0 ? 'Emilse le quedó debiendo a Juan Cruz ' : 'Juan Cruz le quedó debiendo a Emilse ')+fmt(Math.abs(dPrev))+'). ';
-          var txtDif = Math.abs(falta) < 1 ? pref+'Aportes parejos: Emilse puso '+fmt(totalIngPrev)+' y Juan '+fmt(aporteJuan)+'.'
-            : pref+(falta<0 ? 'Le falta poner a Emilse ' : 'Le falta poner a Juan Cruz ')+fmt(Math.abs(falta))+' para quedar parejos · cada uno tendría que haber puesto '+(Math.abs(dPrev) < 1 ? fmt(mitad) : 'Emilse '+fmt(tgtEmi)+' y Juan '+fmt(tgtJuan))+' (Emilse puso '+fmt(totalIngPrev)+' y Juan '+fmt(aporteJuan)+').';
-          saldoAntTxt = Math.abs(dPrev) < 1 ? '' : txtDif;
+        if (totalMes > 0) {
+          var aporteJuanT = Math.round(aCargoJuan + extraJuan), aporteEmiT = Math.round(totalIngPrev + extraEmi), mitad = Math.round(totalMes/2);
+          var falta = mitad - aporteJuanT + extraEmi;   // > 0: le falta poner a Juan; < 0: le falta poner a Emilse
+          var txtDif = Math.abs(falta) < 1 ? 'Aportes parejos: cada uno puso '+fmt(mitad)+'.'
+            : (falta>0 ? 'Le falta poner a Juan Cruz ' : 'Le falta poner a Emilse ')+fmt(Math.abs(falta))+' para quedar parejos · cada uno tendría que haber puesto '+fmt(mitad)+' (Emilse puso '+fmt(aporteEmiT)+(extraEmi>0 ? ', con el saldo de '+nomPrev : '')+' y Juan '+fmt(aporteJuanT)+(extraJuan>0 ? ', con el saldo de '+nomPrev : '')+').';
+          saldoAntTxt = (extraJuan>0 || extraEmi>0) ? txtDif : '';
           kpiRow.parentNode.insertBefore(el('div',{style:'font-size:12px;color:#64748B;margin:-4px 2px 14px;line-height:1.5'}, txtDif), kpiRow.nextSibling);
-        })();
+        }
 
         var tblCard = el('div',{class:'card'});
         if (!gastosMes.length) { tblCard.appendChild(el('div',{class:'emp'},'Sin gastos para este mes.')); }
