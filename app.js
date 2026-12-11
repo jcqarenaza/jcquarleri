@@ -8680,30 +8680,26 @@ function vFinanzas() {
          {label:'A cargo Juan Cruz',val:fmt(aCargoJuan),color:'#0B9EDA',bg:'#F0F9FF',border:'#BAE6FD'},
         ].forEach(function(k){ var box=el('div',{style:'background:'+k.bg+';border:.5px solid '+k.border+';border-radius:10px;padding:14px 16px'}); box.appendChild(el('div',{style:'font-size:11px;color:#64748B;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px'},k.label)); box.appendChild(el('div',{style:'font-size:20px;font-weight:700;color:'+k.color},k.val)); kpiRow.appendChild(box); });
         mesContent.appendChild(kpiRow);
-        // Informativo: lo que hay que compensar para que cada uno haya puesto la mitad del total
-        if (totalMes > 0) {
-          var aporteJuan = Math.round(totalMes - totalIngPrev), mitad = Math.round(totalMes/2), deuda = aporteJuan - mitad, deudaAbs = Math.abs(deuda);
-          var txtDif = deudaAbs < 1 ? 'Aportes parejos: cada uno puso '+fmt(mitad)+'.'
-            : (deuda>0 ? 'Le falta poner a Emilse ' : 'Le falta poner a Juan Cruz ')+fmt(deudaAbs)+' para quedar parejos · cada uno tendría que haber puesto '+fmt(mitad)+' (Emilse puso '+fmt(totalIngPrev)+' y Juan '+fmt(aporteJuan)+').';
-          kpiRow.parentNode.insertBefore(el('div',{style:'font-size:12px;color:#64748B;margin:-4px 2px 14px;line-height:1.5'}, txtDif), kpiRow.nextSibling);
-        }
-        // Saldo del mes anterior: lo que quedo sin compensar entre Emilse y Juan Cruz el mes previo se arrastra a este
+        // Informativo: lo que hay que compensar para que cada uno haya puesto la mitad del total, ya con el saldo que quedo del mes anterior
         var saldoAntTxt = '';
         (function(){
           var kp = key.split('-'), ky = Number(kp[0]), km = Number(kp[1]);
           var prevKey = km===1 ? (ky-1)+'-12' : ky+'-'+(km-1);
           var gPrev = gastosPedrito.filter(function(g){ return g.mes_id===prevKey; }).reduce(function(s,g){ return s+Number(g.monto||0); },0);
           var iPrev = ingresosPF.filter(function(i){ return i.mes_id===prevKey && (i.categoria==='Pedrito'||i.categoria==='Alimentos'); }).reduce(function(s,i){ return s+Number(i.monto||0); },0);
-          if (!(gPrev>0) && !(iPrev>0)) return;
-          var dPrev = Math.round((gPrev - iPrev) - gPrev/2);   // > 0: Juan puso de mas (Emilse le debe); < 0: Emilse puso de mas
-          var dAct = totalMes>0 ? Math.round((totalMes - totalIngPrev) - totalMes/2) : 0;
+          var hayPrev = gPrev>0 || iPrev>0;
+          var dPrev = hayPrev ? Math.round((gPrev - iPrev) - gPrev/2) : 0;   // > 0: Juan puso de mas el mes anterior (Emilse le debe); < 0: Emilse puso de mas
           var nomPrev = MESES_NOM[Number(prevKey.split('-')[1])];
-          var txtPrev = Math.abs(dPrev) < 1 ? 'Saldo de '+nomPrev+': quedaron parejos.' : 'Saldo de '+nomPrev+': '+(dPrev>0 ? 'Emilse le quedó debiendo a Juan Cruz ' : 'Juan Cruz le quedó debiendo a Emilse ')+fmt(Math.abs(dPrev))+'.';
-          var tot = dAct + dPrev;
-          var txtTot = Math.abs(tot) < 1 ? ' Con el saldo anterior, quedan parejos.' : ' Con el saldo anterior, '+(tot>0 ? 'a Emilse le falta poner ' : 'a Juan Cruz le falta poner ')+fmt(Math.abs(tot))+' para quedar parejos.';
-          saldoAntTxt = (txtPrev + (totalMes>0 ? txtTot : '')).trim();
-          var box = el('div',{style:'font-size:12px;color:#334155;margin:-6px 0 14px;padding:8px 12px;background:#F8FAFC;border:.5px solid #E2E8F0;border-radius:8px;line-height:1.5'}, txtPrev + (totalMes>0 ? txtTot : ''));
-          kpiRow.parentNode.insertBefore(box, (totalMes>0 && kpiRow.nextSibling) ? kpiRow.nextSibling.nextSibling : kpiRow.nextSibling);
+          if (!(totalMes > 0) && Math.abs(dPrev) < 1) return;
+          var aporteJuan = Math.round(totalMes - totalIngPrev), mitad = Math.round(totalMes/2);
+          // cada uno tendria que haber puesto la mitad, corrida por el saldo anterior: Emilse pone ademas lo que quedo debiendo (o menos si puso de mas)
+          var tgtEmi = mitad + dPrev, tgtJuan = mitad - dPrev;
+          var falta = tgtJuan - aporteJuan;   // > 0: le falta poner a Juan; < 0: le falta poner a Emilse
+          var pref = Math.abs(dPrev) < 1 ? '' : 'Incluye el saldo de '+nomPrev+' ('+(dPrev>0 ? 'Emilse le quedó debiendo a Juan Cruz ' : 'Juan Cruz le quedó debiendo a Emilse ')+fmt(Math.abs(dPrev))+'). ';
+          var txtDif = Math.abs(falta) < 1 ? pref+'Aportes parejos: Emilse puso '+fmt(totalIngPrev)+' y Juan '+fmt(aporteJuan)+'.'
+            : pref+(falta<0 ? 'Le falta poner a Emilse ' : 'Le falta poner a Juan Cruz ')+fmt(Math.abs(falta))+' para quedar parejos · cada uno tendría que haber puesto '+(Math.abs(dPrev) < 1 ? fmt(mitad) : 'Emilse '+fmt(tgtEmi)+' y Juan '+fmt(tgtJuan))+' (Emilse puso '+fmt(totalIngPrev)+' y Juan '+fmt(aporteJuan)+').';
+          saldoAntTxt = Math.abs(dPrev) < 1 ? '' : txtDif;
+          kpiRow.parentNode.insertBefore(el('div',{style:'font-size:12px;color:#64748B;margin:-4px 2px 14px;line-height:1.5'}, txtDif), kpiRow.nextSibling);
         })();
 
         var tblCard = el('div',{class:'card'});
