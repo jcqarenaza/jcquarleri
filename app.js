@@ -6282,6 +6282,7 @@ function vFinanzas() {
       '- La Amex Santander (en pesos y en dolares) SI tiene consumo nuevo: son suscripciones y herramientas. Cierra el dia 19 y vence el 2 de cada mes. Las fechas exactas de cada ciclo vienen en "tarjetas_cuentas_con_consumo": usalas y no preguntes cuando vence.',
       '- "Dinero Extra MP" es un adelanto mensual que Juan repite: la cuota del mes es el repago del adelanto anterior. Su costo real es el interes, no la cuota entera.',
       '- Prestamo del hermano (Facundo): lo paga a su ritmo, es flexible. El saldo ya viene calculado, no lo recalcules.',
+      '- NUNCA digas que un gasto "no figura", "falta" o pidas "verificar que este cargado" por no verlo en la lista: en proyeccion_proximos_meses y en pendientes puede haber items resumidos (otros_menores_no_listados) y los pagos fijos conocidos (Susana, creditos) ya estan cargados. Si un dato no esta, no lo menciones ni lo supongas.',
       '- Pedrito (hijo) es SIEMPRE prioridad: sus gastos esenciales (instituto, Daiana Soledad, Prehora, Pelotero, colonia, sesiones) se pagan antes que cualquier gasto personal opcional y no se proponen para diferir ni recortar. Solo extras claramente opcionales como futbol o club, y unicamente si el calendario lo exige.',
       '- La distri: el "DS pendiente" (sueldo bruto menos sueldo depositado y transferencias ya recibidas) llega A MAS TARDAR el dia tope indicado ("dia_tope_llegada_ds"); el calendario lo pone ese dia como peor caso, pero puede entrar antes. Cuando entra plata de la distri, Juan la carga como "Transferencia interna": eso baja el DS pendiente y suma a la caja, no es un ingreso extra. Nunca lo cuentes dos veces.',
       '- Los cobros marcados como vencidos son plata de Juan que todavia no cobro y no estan en el calendario porque su fecha es incierta. EXCEPCION: lo que deben Daiana Magali y Geral es una deuda a favor de Juan pero no se sabe cuando la pagaran: NO los cuentes, NO los propongas como palanca y NO los uses en ningun escenario ni en el calculo de cierres. Se cargan en el panel el dia que ingresen. Los demas cobros vencidos (ej: fee de Cortelab) si pueden mencionarse como palanca.',
@@ -6316,8 +6317,17 @@ function vFinanzas() {
           var sal = Math.max(0, Number(p.monto_total) - pagadoPrestamoPF(p)); if (sal <= 0) return;
           det.push({concepto:'Prestamo '+p.nombre+' (pago previsto, sin pagos cargados)', fecha:p.fecha.slice(0,10), monto_ars:Math.round(p.moneda==='USD' ? sal*tcUSD : sal), usd:(p.moneda==='USD' ? sal : null)});
         });
+        // Si hay mas de 30 items se conservan los de mayor monto (para que no se corte un pago grande como Susana) y los chicos se resumen
+        var total = det.reduce(function(a,d){ return a+d.monto_ars; },0), menores = null;
+        if (det.length > 30) {
+          det.sort(function(a,b){ return b.monto_ars - a.monto_ars; });
+          var resto = det.slice(30); det = det.slice(0,30);
+          menores = {cantidad:resto.length, total_ars:resto.reduce(function(a,d){ return a+d.monto_ars; },0)};
+        }
         det.sort(function(a,b){ return String(a.fecha||'9').localeCompare(String(b.fecha||'9')); });
-        out.push({mes:mesStr, total_a_pagar:det.reduce(function(a,d){ return a+d.monto_ars; },0), detalle:det.slice(0,25)});
+        var item = {mes:mesStr, total_a_pagar:total, detalle:det};
+        if (menores) item.otros_menores_no_listados = menores;
+        out.push(item);
       }
       return out;
     }
