@@ -3621,6 +3621,9 @@ function vFinanzas() {
     function usdTotalPF(g) { return Number(g.monto_usd||0) + Number(g.monto_usd_negocio||0); }
     function entregadoUSDPF(g) { return (g._entregas||[]).filter(function(e){ return e.moneda==='USD'; }).reduce(function(s,e){ return s+Number(e.monto||0); }, 0); }
     function saldoUSDPF(g) { return Math.max(0, usdTotalPF(g) - entregadoUSDPF(g)); }
+    // Cuota en USD (ej. Susana) que se muestra al dolar de hoy: al pagarla (o hacer la primera entrega) se guarda ese monto en pesos, asi el gasto del mes no queda con el dolar viejo
+    function patchMontoUsdPF(g) { return (g._tcHoy && Number(g.monto||0) > 0 && Number(g.monto) !== Number(g._montoGuardado)) ? {monto: Number(g.monto)} : {}; }
+    function montoUsdGuardadoPF(g) { if (g._tcHoy) { g._montoGuardado = Number(g.monto||0); g._tcHoy = false; } }
     var prestamosPF=R.prestamosPF||[];
     var prestamosPagosPF=R.prestamosPagosPF||[], autoPF=R.autoPF||[];
     var deudasMovsPF=R.deudasMovsPF||[];
@@ -5407,8 +5410,9 @@ function vFinanzas() {
           (function(gg){ inp.onchange=function(){
             var checked=this.checked;
             if (checked && cuentasPF.length) { this.checked = false; mMarcarPagadoPF(gg, function(){ renderAll(); }); return; }
-            var patchP = {pagado:checked}; if (cuentasPF.length && !checked) { patchP.pagado_at = null; patchP.cuenta_id = null; }
-            dbUpd('panel_pf_gastos',gg.id,patchP).then(function(){ gg.pagado=checked; if (!checked) { gg.pagado_at=null; gg.cuenta_id=null; } return sincPagoPrestamoPF(gg, checked); }).then(function(){ if (gg.prestamo_id || cuentasPF.length) renderAll(); }).catch(function(e){ alert('Error: '+e.message); });
+            var patchP = {pagado:checked}; if (checked) { var pmT = patchMontoUsdPF(gg); Object.keys(pmT).forEach(function(k){ patchP[k] = pmT[k]; }); }
+            if (cuentasPF.length && !checked) { patchP.pagado_at = null; patchP.cuenta_id = null; }
+            dbUpd('panel_pf_gastos',gg.id,patchP).then(function(){ if (checked) montoUsdGuardadoPF(gg); gg.pagado=checked; if (!checked) { gg.pagado_at=null; gg.cuenta_id=null; } return sincPagoPrestamoPF(gg, checked); }).then(function(){ if (gg.prestamo_id || cuentasPF.length) renderAll(); }).catch(function(e){ alert('Error: '+e.message); });
           }; })(g);
           tog.appendChild(inp); tog.appendChild(el('span',{class:'sl'}));
           tr.appendChild(el('td',{},[tog]));
@@ -5546,7 +5550,9 @@ function vFinanzas() {
               g._entregas = (g._entregas||[]).concat(rows && rows[0] ? [rows[0]] : [{monto:monto,fecha:fecha,moneda:(mon==='USD'?'USD':undefined)}]);
               // Pagado al cubrir TODAS las monedas del gasto
               var completo = (!hayARS || entregadoPF(g) >= Number(g.monto||0) - 0.01) && (!hayUSD || entregadoUSDPF(g) >= usdTotalPF(g) - 0.01);
-              var fin = completo ? dbUpd('panel_pf_gastos', g.id, (cuentasPF.length ? {pagado:true, pagado_at:new Date().toISOString(), cuenta_id:ctaE} : {pagado:true})).then(function(){ g.pagado=true; if (cuentasPF.length) { g.pagado_at=new Date().toISOString(); g.cuenta_id=ctaE; } return sincPagoPrestamoPF(g, true, fecha); }) : Promise.resolve();
+              var pMonto = patchMontoUsdPF(g), pEnt = completo ? (cuentasPF.length ? {pagado:true, pagado_at:new Date().toISOString(), cuenta_id:ctaE} : {pagado:true}) : {};
+              Object.keys(pMonto).forEach(function(k){ pEnt[k] = pMonto[k]; });
+              var fin = Object.keys(pEnt).length ? dbUpd('panel_pf_gastos', g.id, pEnt).then(function(){ montoUsdGuardadoPF(g); if (!completo) return null; g.pagado=true; if (cuentasPF.length) { g.pagado_at=pEnt.pagado_at; g.cuenta_id=ctaE; } return sincPagoPrestamoPF(g, true, fecha); }) : Promise.resolve();
               return fin.then(function(){ closeM(); renderAll(); });
             })
             .catch(function(e){ ok.disabled=false; ok.textContent='Registrar entrega'; alert('Error: '+e.message+(mon==='USD'?'\n\nSi dice que no existe la columna "moneda", falta correr el SQL de panel_pf_entregas.':'')); });
@@ -7512,8 +7518,9 @@ function vFinanzas() {
         ok.onclick = function() {
           var cid = gv('mpg-cuenta')||null, iso = new Date().toISOString();
           ok.disabled = true; ok.textContent = 'Guardando...';
-          dbUpd('panel_pf_gastos', g.id, {pagado:true, pagado_at:iso, cuenta_id:cid}).then(function(){
-            g.pagado = true; g.pagado_at = iso; g.cuenta_id = cid; recordarCuentaPF(g.concepto, cid);
+          var pMp = {pagado:true, pagado_at:iso, cuenta_id:cid}, pmM = patchMontoUsdPF(g); Object.keys(pmM).forEach(function(k){ pMp[k] = pmM[k]; });
+          dbUpd('panel_pf_gastos', g.id, pMp).then(function(){
+            montoUsdGuardadoPF(g); g.pagado = true; g.pagado_at = iso; g.cuenta_id = cid; recordarCuentaPF(g.concepto, cid);
             return sincPagoPrestamoPF(g, true);
           }).then(function(){ closeM(); onDone(); }).catch(function(e){ ok.disabled=false; ok.textContent='Marcar pagado'; alert('Error: '+e.message+'\n\nSi dice que no existe la columna, falta correr el SQL de cuentas.'); });
         };
