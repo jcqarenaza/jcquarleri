@@ -5442,6 +5442,8 @@ function vFinanzas() {
       // Modal de entregas parciales de un gasto PF (tarjeta, Daiana, etc.)
       function mEntregaPF(g) {
         var hayARS = Number(g.monto||0) > 0, hayUSD = usdTotalPF(g) > 0;
+        // Gasto en pesos que viene de una cuota en USD (ej. Susana): se puede pagar desde una cuenta en dolares, se descuentan al dolar de hoy
+        var prestUSD = Number(g.prestamo_monto||0) > 0 && !hayUSD;
         function monedaSel() { var e = document.getElementById('epf-mon'); return e ? e.value : (hayARS ? 'ARS' : 'USD'); }
         function saldoDe(mon) { return mon==='USD' ? saldoUSDPF(g) : saldoPF(g); }
         function fmtM(n, mon) { return mon==='USD' ? fmtMon(n,'USD') : fmt(n); }
@@ -5505,7 +5507,7 @@ function vFinanzas() {
           );
           addFg(body, 'Nota (opcional)', mkInput('epf-notas','text','','ej: primera entrega, efectivo'));
           if (cuentasPF.length) {
-            addFg(body, '¿De qué cuenta sale?'+(g.categoria==='Tarjetas' ? ' (pesos o dólares)' : ''), selCuentaPF('epf-cuenta', (inicial==='USD' && !hayARS ? (cuentaUsdPF()||cuentaDefaultIngresoPF()) : cuentaDefaultIngresoPF()), g.categoria==='Tarjetas' ? null : (inicial==='USD' ? 'USD' : 'ARS')));
+            addFg(body, '¿De qué cuenta sale?'+((g.categoria==='Tarjetas' || prestUSD) ? ' (pesos o dólares)' : ''), selCuentaPF('epf-cuenta', (((inicial==='USD' && !hayARS) || prestUSD) ? (cuentaUsdPF()||cuentaDefaultIngresoPF()) : cuentaDefaultIngresoPF()), (g.categoria==='Tarjetas' || prestUSD) ? null : (inicial==='USD' ? 'USD' : 'ARS')));
             // Si la cuenta es de otra moneda que la entrega, avisa cuanto se descuenta (al dolar de hoy)
             var eqBox = el('div',{style:'font-size:11px;color:#0C6FA3;margin:-4px 0 8px;min-height:14px'});
             body.appendChild(eqBox);
