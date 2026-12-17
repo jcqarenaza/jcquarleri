@@ -70,7 +70,7 @@ footer a:hover{color:var(--azul)}
 .btn.sec{border:1.5px solid var(--azul)}
 .modal{position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;align-items:center;justify-content:center;padding:20px;z-index:50}
 .modal.on{display:flex}
-.box{background:#fff;border-radius:18px;padding:30px;max-width:440px;width:100%;position:relative;box-shadow:0 20px 60px rgba(0,0,0,.2)}
+.box{background:#fff;border-radius:18px;padding:30px;max-height:92vh;overflow:auto;max-width:440px;width:100%;position:relative;box-shadow:0 20px 60px rgba(0,0,0,.2)}
 .box h3{font-family:'Outfit',sans-serif;font-size:24px;margin-bottom:4px}
 .box p.s{color:var(--gris);font-size:14px;margin-bottom:18px}
 .box label{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}
@@ -185,6 +185,16 @@ footer a:hover{color:var(--azul)}
     <form id="form" novalidate>
       <label for="f_nombre">Nombre</label>
       <input id="f_nombre" name="nombre" maxlength="120" autocomplete="name" required>
+      <label for="f_negocio">Nombre del negocio</label>
+      <input id="f_negocio" name="negocio" maxlength="160" autocomplete="organization">
+      <label for="f_rubro">Rubro del comercio</label>
+      <input id="f_rubro" name="rubro" maxlength="120" list="rubros" placeholder="Ej: celulares, gastronomía, kiosco…" required>
+      <datalist id="rubros">
+        <option value="Venta de celulares / electrónica"><option value="Gastronomía / heladería"><option value="Kiosco / almacén / supermercado">
+        <option value="Indumentaria"><option value="Repuestos / automotor"><option value="Salud / belleza"><option value="Distribución / mayorista"><option value="Servicios"><option value="Otro">
+      </datalist>
+      <label for="f_ciudad">Ciudad</label>
+      <input id="f_ciudad" name="ciudad" maxlength="120" autocomplete="address-level2">
       <label for="f_contacto">Email o teléfono</label>
       <input id="f_contacto" name="contacto" maxlength="160" required>
       <label for="f_mensaje">¿Qué necesitás? (opcional)</label>
@@ -208,11 +218,11 @@ footer a:hover{color:var(--azul)}
   function say(t,c){msg.textContent=t;msg.className='msg '+(c||'')}
   f.addEventListener('submit',function(e){
     e.preventDefault();
-    var n=f.nombre.value.trim(),c=f.contacto.value.trim(),t=f.mensaje.value.trim();
+    var n=f.nombre.value.trim(),c=f.contacto.value.trim(),t=f.mensaje.value.trim(),ng=f.negocio.value.trim(),rb=f.rubro.value.trim(),cd=f.ciudad.value.trim();
     if(f.web.value){say('¡Gracias! Te contactamos pronto.','ok');return}
-    if(!n||!c){say('Completá tu nombre y un email o teléfono.','err');return}
+    if(!n||!rb||!c){say('Completá tu nombre, el rubro y un email o teléfono.','err');return}
     btn.disabled=true;say('Enviando…');
-    fetch(SB+'/rest/v1/contactos_web',{method:'POST',headers:{'apikey':KEY,'Authorization':'Bearer '+KEY,'Content-Type':'application/json','Prefer':'return=minimal'},body:JSON.stringify({nombre:n,contacto:c,mensaje:t||null})})
+    fetch(SB+'/rest/v1/contactos_web',{method:'POST',headers:{'apikey':KEY,'Authorization':'Bearer '+KEY,'Content-Type':'application/json','Prefer':'return=minimal'},body:JSON.stringify({nombre:n,negocio:ng||null,rubro:rb,ciudad:cd||null,contacto:c,mensaje:t||null})})
     .then(function(r){if(!r.ok)throw new Error(r.status);f.reset();say('¡Gracias! Te contactamos pronto.','ok');setTimeout(cerrar,2500)})
     .catch(function(){say('No pudimos enviarlo. Escribinos por Instagram: @qpc.ia','err')})
     .finally(function(){btn.disabled=false});
