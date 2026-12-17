@@ -315,8 +315,112 @@ function go(v) {
   document.querySelectorAll('.nb').forEach(function(b){ b.classList.remove('on'); });
   var nb = ge('nb-'+v); if (nb) nb.classList.add('on');
   loading();
-  ({dash:vDash, sistemas:vSistemas, clientes:vClientes, cobros:vCobros, alertas:vAlertas, salud:vSalud, gastos:vFinanzas, partners:vPartners})[v]();
+  ({dash:vDash, sistemas:vSistemas, clientes:vClientes, contactos:vContactos, cobros:vCobros, alertas:vAlertas, salud:vSalud, gastos:vFinanzas, partners:vPartners})[v]();
+  contactosBadge();
 }
+
+// ── CONTACTOS WEB (formulario de qpcia.com.ar) ─────────────────
+var _contactosFiltro = 'nuevo';
+function contactosFetch(path, opts) {
+  opts = opts || {};
+  return fetch(SB_URL + '/rest/v1/' + path, {
+    method: opts.method || 'GET',
+    headers: { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + getAuthKey(), 'Content-Type': 'application/json', 'Prefer': opts.prefer || 'return=representation' },
+    body: opts.body ? JSON.stringify(opts.body) : undefined
+  }).then(function(r) {
+    return r.text().then(function(t) {
+      if (!r.ok) { var m = r.status; try { m = JSON.parse(t).message || m; } catch(e) {} throw new Error(m); }
+      return t ? JSON.parse(t) : [];
+    });
+  });
+}
+function contactosBadge() {
+  if (!window._authToken || !isSuperAdmin()) return;
+  contactosFetch('contactos_web?estado=eq.nuevo&select=id').then(function(rows) {
+    var b = ge('cbadge'); if (b) { b.style.display = rows.length ? '' : 'none'; b.textContent = rows.length; }
+  }).catch(function(){});
+}
+function vContactos() {
+  loading();
+  contactosFetch('contactos_web?select=*&order=created_at.desc&limit=500').then(function(rows) {
+    var wrap = el('div', {});
+    var sh = el('div', {class:'sh'});
+    sh.appendChild(el('span', {class:'st'}, 'Contactos web'));
+    var btnR = el('button', {class:'btn'}, 'Actualizar');
+    btnR.onclick = function(){ vContactos(); };
+    sh.appendChild(btnR);
+    wrap.appendChild(sh);
+
+    var cuenta = {nuevo:0, contactado:0, descartado:0};
+    rows.forEach(function(r){ if (cuenta[r.estado] !== undefined) cuenta[r.estado]++; });
+    var fil = el('div', {style:'display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px'});
+    [['nuevo','Nuevos'],['contactado','Contactados'],['descartado','Descartados'],['todos','Todos']].forEach(function(f) {
+      var n = f[0] === 'todos' ? rows.length : cuenta[f[0]];
+      var b = el('button', {class:'btn' + (_contactosFiltro === f[0] ? ' btnp' : '')}, f[1] + ' (' + n + ')');
+      b.onclick = function(){ _contactosFiltro = f[0]; vContactos(); };
+      fil.appendChild(b);
+    });
+    wrap.appendChild(fil);
+
+    var lista = rows.filter(function(r){ return _contactosFiltro === 'todos' || r.estado === _contactosFiltro; });
+    if (!lista.length) {
+      var vacio = el('div', {class:'card'});
+      vacio.appendChild(el('div', {class:'emp'}, rows.length ? 'No hay solicitudes en esta vista.' : 'Todavía no llegó ninguna solicitud desde la web.'));
+      wrap.appendChild(vacio);
+    }
+    lista.forEach(function(r) {
+      var card = el('div', {class:'card', style:'padding:14px 16px'});
+      var top = el('div', {style:'display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap'});
+      var t = el('div', {});
+      t.appendChild(el('div', {style:'font-weight:600;font-size:15px'}, r.nombre));
+      var sub = [r.negocio, r.rubro, r.ciudad].filter(Boolean).join(' · ');
+      if (sub) t.appendChild(el('div', {style:'color:#64748B;font-size:13px;margin-top:2px'}, sub));
+      top.appendChild(t);
+      var col = {nuevo:'#1A7FE8', contactado:'#15803d', descartado:'#64748B'}[r.estado] || '#64748B';
+      var bg = {nuevo:'#E8F2FE', contactado:'#DCFCE7', descartado:'#F1F5F9'}[r.estado] || '#F1F5F9';
+      top.appendChild(el('span', {style:'background:'+bg+';color:'+col+';padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600;text-transform:capitalize'}, r.estado));
+      card.appendChild(top);
+
+      var cont = String(r.contacto || '');
+      var href = cont.indexOf('@') > -1 ? 'mailto:' + cont : (cont.replace(/\D/g,'').length >= 6 ? 'tel:' + cont.replace(/[^\d+]/g,'') : '');
+      var lc = el('div', {style:'margin-top:8px;font-size:14px'});
+      lc.appendChild(el('span', {style:'color:#64748B'}, 'Contacto: '));
+      lc.appendChild(href ? el('a', {href:href, style:'color:#1A7FE8;font-weight:500'}, cont) : el('span', {style:'font-weight:500'}, cont));
+      card.appendChild(lc);
+      if (r.mensaje) card.appendChild(el('div', {style:'margin-top:6px;font-size:14px;white-space:pre-wrap'}, r.mensaje));
+      var pie = el('div', {style:'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px'});
+      pie.appendChild(el('span', {style:'font-size:12px;color:#94A3B8'}, new Date(r.created_at).toLocaleString('es-AR', {dateStyle:'short', timeStyle:'short'})));
+      var acc = el('div', {style:'display:flex;gap:6px;flex-wrap:wrap'});
+      function setEstado(est) {
+        return function() { contactosFetch('contactos_web?id=eq.' + r.id, {method:'PATCH', body:{estado:est}, prefer:'return=minimal'}).then(function(){ vContactos(); }).catch(function(e){ toastContactos('No se pudo actualizar: ' + e.message); }); };
+      }
+      if (r.estado !== 'contactado') { var b1 = el('button', {class:'btn btnp'}, 'Marcar contactado'); b1.onclick = setEstado('contactado'); acc.appendChild(b1); }
+      if (r.estado !== 'descartado') { var b2 = el('button', {class:'btn'}, 'Descartar'); b2.onclick = setEstado('descartado'); acc.appendChild(b2); }
+      if (r.estado !== 'nuevo') { var b3 = el('button', {class:'btn'}, 'Volver a nuevo'); b3.onclick = setEstado('nuevo'); acc.appendChild(b3); }
+      var bd = el('button', {class:'btn', style:'color:#A32D2D'}, 'Eliminar');
+      var armado = false;
+      bd.onclick = function() {
+        if (!armado) { armado = true; bd.textContent = '¿Seguro? Tocá de nuevo'; setTimeout(function(){ armado = false; bd.textContent = 'Eliminar'; }, 4000); return; }
+        contactosFetch('contactos_web?id=eq.' + r.id, {method:'DELETE', prefer:'return=minimal'}).then(function(){ vContactos(); }).catch(function(e){ toastContactos('No se pudo eliminar: ' + e.message); });
+      };
+      acc.appendChild(bd);
+      pie.appendChild(acc);
+      card.appendChild(pie);
+      wrap.appendChild(card);
+    });
+    setApp(wrap);
+    var b = ge('cbadge'); if (b) { b.style.display = cuenta.nuevo ? '' : 'none'; b.textContent = cuenta.nuevo; }
+  }).catch(function(e) {
+    var c = el('div', {class:'card'});
+    c.appendChild(el('div', {class:'emp'}, 'No se pudieron cargar los contactos: ' + e.message));
+    setApp(c);
+  });
+}
+function toastContactos(msg) {
+  var t = el('div', {style:'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#0F172A;color:#fff;padding:10px 18px;border-radius:10px;font-size:13px;z-index:9999'}, msg);
+  document.body.appendChild(t); setTimeout(function(){ t.remove(); }, 3500);
+}
+
 
 // ── RECIBO ─────────────────────────────────────────────────────
 function mRecibo(d) {

@@ -95,7 +95,7 @@ footer a:hover{color:var(--azul)}
       <a href="#proceso">Cómo trabajamos</a>
       <a href="#contacto">Contacto</a>
     </nav>
-    <a class="btn" href="https://www.instagram.com/qpc.ia" target="_blank" rel="noopener">Hablemos</a>
+    <button class="btn" type="button" data-abrir>Hablemos</button>
   </div>
 </header>
 
@@ -106,7 +106,7 @@ footer a:hover{color:var(--azul)}
     <h1>Software <em>a medida</em> para que tu negocio funcione mejor</h1>
     <p>Diseñamos y desarrollamos sistemas de gestión, ERP y herramientas con inteligencia artificial, pensados desde cómo trabajás vos, no al revés.</p>
     <div class="cta">
-      <a class="btn" href="https://www.instagram.com/qpc.ia" target="_blank" rel="noopener">Escribinos por Instagram</a>
+      <button class="btn" type="button" data-abrir>Quiero mi sistema</button>
       <a class="btn sec" href="#productos">Ver lo que ya hicimos</a>
     </div>
   </div>
@@ -161,10 +161,9 @@ footer a:hover{color:var(--azul)}
 <section class="contacto" id="contacto">
   <div class="wrap">
     <h2>¿Tenés un negocio y una idea?</h2>
-    <p class="lead" style="margin:0 auto">Escribinos por Instagram o dejanos tus datos y te contactamos nosotros.</p>
+    <p class="lead" style="margin:0 auto">Dejanos tus datos y te contactamos nosotros con una propuesta.</p>
     <div class="cta">
-      <a class="btn" href="https://www.instagram.com/qpc.ia" target="_blank" rel="noopener">Escribinos por Instagram</a>
-      <button class="btn sec" type="button" id="abrirForm">Prefiero que me contacten</button>
+      <button class="btn" type="button" data-abrir>Dejanos tus datos</button>
     </div>
   </div>
 </section>
@@ -211,7 +210,7 @@ footer a:hover{color:var(--azul)}
   var m=document.getElementById('modal'),f=document.getElementById('form'),msg=document.getElementById('f_msg'),btn=document.getElementById('f_btn');
   function abrir(){m.classList.add('on');document.getElementById('f_nombre').focus()}
   function cerrar(){m.classList.remove('on')}
-  document.getElementById('abrirForm').onclick=abrir;
+  Array.prototype.forEach.call(document.querySelectorAll('[data-abrir]'),function(b){b.onclick=abrir});
   document.getElementById('cerrarForm').onclick=cerrar;
   m.addEventListener('click',function(e){if(e.target===m)cerrar()});
   document.addEventListener('keydown',function(e){if(e.key==='Escape')cerrar()});
@@ -224,7 +223,7 @@ footer a:hover{color:var(--azul)}
     btn.disabled=true;say('Enviando…');
     fetch(SB+'/rest/v1/contactos_web',{method:'POST',headers:{'apikey':KEY,'Authorization':'Bearer '+KEY,'Content-Type':'application/json','Prefer':'return=minimal'},body:JSON.stringify({nombre:n,negocio:ng||null,rubro:rb,ciudad:cd||null,contacto:c,mensaje:t||null})})
     .then(function(r){if(!r.ok)throw new Error(r.status);f.reset();say('¡Gracias! Te contactamos pronto.','ok');setTimeout(cerrar,2500)})
-    .catch(function(){say('No pudimos enviarlo. Escribinos por Instagram: @qpc.ia','err')})
+    .catch(function(){say('No pudimos enviarlo. Probá de nuevo en unos minutos.','err')})
     .finally(function(){btn.disabled=false});
   });
 })();
