@@ -312,10 +312,11 @@ function getSisIconEl(nombre, size) {
 }
 
 function go(v) {
+  if (v !== 'boveda' && typeof bvBloquear === 'function') bvBloquear(false);
   document.querySelectorAll('.nb').forEach(function(b){ b.classList.remove('on'); });
   var nb = ge('nb-'+v); if (nb) nb.classList.add('on');
   loading();
-  ({dash:vDash, sistemas:vSistemas, clientes:vClientes, contactos:vContactos, cobros:vCobros, alertas:vAlertas, salud:vSalud, gastos:vFinanzas, partners:vPartners})[v]();
+  ({dash:vDash, sistemas:vSistemas, clientes:vClientes, contactos:vContactos, boveda:vBoveda, cobros:vCobros, alertas:vAlertas, salud:vSalud, gastos:vFinanzas, partners:vPartners})[v]();
   contactosBadge();
 }
 
@@ -416,6 +417,266 @@ function vContactos() {
     setApp(c);
   });
 }
+
+// ── BÓVEDA DE CONTRASEÑAS ──────────────────────────────────────
+// Todo se cifra en el navegador (AES-GCM, clave derivada con PBKDF2 de la clave maestra). Supabase solo guarda datos cifrados.
+var BV_ITER = 600000;
+var BV_MIN = 12;
+var _bv = {key:null, items:[], timer:null, clip:null, cfg:null, editando:null, importando:null, filtro:'', mostrar:{}, aviso:''};
+function bvB64(buf) { var b = new Uint8Array(buf), s = ''; for (var i=0;i<b.length;i++) s += String.fromCharCode(b[i]); return btoa(s); }
+function bvUnB64(s) { var bin = atob(s), b = new Uint8Array(bin.length); for (var i=0;i<bin.length;i++) b[i] = bin.charCodeAt(i); return b; }
+function bvDerivar(pass, salt) {
+  return crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']).then(function(base) {
+    return crypto.subtle.deriveKey({name:'PBKDF2', salt:salt, iterations:BV_ITER, hash:'SHA-256'}, base, {name:'AES-GCM', length:256}, false, ['encrypt','decrypt']);
+  });
+}
+function bvCifrar(key, obj) {
+  var iv = crypto.getRandomValues(new Uint8Array(12));
+  return crypto.subtle.encrypt({name:'AES-GCM', iv:iv}, key, new TextEncoder().encode(JSON.stringify(obj))).then(function(ct) { return {iv:bvB64(iv), datos:bvB64(ct)}; });
+}
+function bvDescifrar(key, row) {
+  return crypto.subtle.decrypt({name:'AES-GCM', iv:bvUnB64(row.iv)}, key, bvUnB64(row.datos)).then(function(pt) { return JSON.parse(new TextDecoder().decode(pt)); });
+}
+function bvParseCSV(txt) {
+  var rows = [], row = [], f = '', q = false;
+  txt = String(txt).replace(/^\uFEFF/, '');
+  for (var i = 0; i < txt.length; i++) {
+    var c = txt[i];
+    if (q) { if (c === '"') { if (txt[i+1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && txt[i+1] === '\n') i++; row.push(f); f = ''; if (row.length > 1 || row[0] !== '') rows.push(row); row = []; }
+    else f += c;
+  }
+  if (f !== '' || row.length) { row.push(f); rows.push(row); }
+  return rows;
+}
+function bvItemsDeCSV(txt) {
+  var rows = bvParseCSV(txt); if (rows.length < 2) return [];
+  var h = rows[0].map(function(x) { return String(x).trim().toLowerCase(); });
+  var iN = h.indexOf('name'), iU = h.indexOf('url'), iUs = h.indexOf('username'), iP = h.indexOf('password'), iNo = h.indexOf('note');
+  if (iP < 0 || (iN < 0 && iU < 0)) return [];
+  return rows.slice(1).map(function(r) {
+    return {titulo:((iN >= 0 ? r[iN] : '') || '').trim() || ((iU >= 0 ? r[iU] : '') || '').trim(), url:((iU >= 0 ? r[iU] : '') || '').trim(),
+      usuario:((iUs >= 0 ? r[iUs] : '') || '').trim(), clave:r[iP] || '', notas:(iNo >= 0 ? r[iNo] : '') || ''};
+  }).filter(function(x) { return x.clave || x.usuario; });
+}
+function bvGenerar(n) {
+  var set = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%*-_+=?';
+  var a = crypto.getRandomValues(new Uint32Array(n)), s = '';
+  for (var i = 0; i < n; i++) s += set[a[i] % set.length];
+  return s;
+}
+function bvReiniciarTimer() { clearTimeout(_bv.timer); if (_bv.key) _bv.timer = setTimeout(function() { bvBloquear(true); }, 5*60000); }
+function bvBloquear(render) {
+  _bv.key = null; _bv.items = []; _bv.editando = null; _bv.importando = null; _bv.mostrar = {}; _bv.filtro = ''; _bv.aviso = '';
+  clearTimeout(_bv.timer);
+  if (render && ge('bv-root')) vBoveda();
+}
+function bvCopiar(txt, etiqueta) {
+  if (!navigator.clipboard) { toastContactos('Tu navegador no permite copiar'); return; }
+  navigator.clipboard.writeText(txt).then(function() {
+    toastContactos(etiqueta + ' copiada (se borra del portapapeles en 20 segundos)');
+    clearTimeout(_bv.clip);
+    _bv.clip = setTimeout(function() { navigator.clipboard.writeText(' ').catch(function(){}); }, 20000);
+  }).catch(function() { toastContactos('No se pudo copiar'); });
+}
+function bvCargarItems() {
+  return contactosFetch('panel_boveda?tipo=eq.item&select=*&order=created_at.asc&limit=3000').then(function(rows) {
+    return Promise.all(rows.map(function(r) { return bvDescifrar(_bv.key, r).then(function(o) { o.id = r.id; return o; }); }));
+  }).then(function(items) { _bv.items = items; });
+}
+function vBoveda() {
+  loading();
+  contactosFetch('panel_boveda?tipo=eq.config&select=*').then(function(rows) {
+    _bv.cfg = rows[0] || null;
+    bvRender();
+  }).catch(function(e) {
+    var c = el('div', {class:'card'});
+    c.appendChild(el('div', {class:'emp'}, 'No se pudo abrir la bóveda: ' + e.message));
+    setApp(c);
+  });
+}
+function bvRender() {
+  var root = el('div', {id:'bv-root'});
+  var sh = el('div', {class:'sh'});
+  sh.appendChild(el('span', {class:'st'}, 'Contraseñas'));
+  root.appendChild(sh);
+  if (!_bv.key) { root.appendChild(bvPantallaClave()); setApp(root); return; }
+  ['click','keydown','input'].forEach(function(ev) { root.addEventListener(ev, bvReiniciarTimer); });
+  bvReiniciarTimer();
+
+  var barra = el('div', {style:'display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;align-items:center'});
+  var bN = el('button', {class:'btn btnp'}, 'Nueva'); bN.onclick = function() { _bv.editando = {}; _bv.importando = null; bvRender(); };
+  var fi = el('input', {type:'file', accept:'.csv,text/csv', style:'display:none'});
+  fi.onchange = function() {
+    var f = fi.files && fi.files[0]; if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function() {
+      var items = bvItemsDeCSV(rd.result);
+      if (!items.length) { toastContactos('No encontré contraseñas en ese archivo. Tiene que ser el CSV que exporta Chrome.'); return; }
+      var existe = {}; _bv.items.forEach(function(x) { existe[(x.url + '|' + x.usuario).toLowerCase()] = 1; });
+      var nuevos = items.filter(function(x) { return !existe[(x.url + '|' + x.usuario).toLowerCase()]; });
+      _bv.importando = {total:items.length, nuevos:nuevos}; _bv.editando = null; bvRender();
+    };
+    rd.readAsText(f);
+  };
+  var bI = el('button', {class:'btn'}, 'Importar CSV de Chrome'); bI.onclick = function() { fi.click(); };
+  var bB = el('button', {class:'btn'}, 'Bloquear ahora'); bB.onclick = function() { bvBloquear(true); };
+  barra.appendChild(bN); barra.appendChild(bI); barra.appendChild(fi); barra.appendChild(bB);
+  barra.appendChild(el('span', {style:'font-size:12px;color:#94A3B8;margin-left:auto'}, _bv.items.length + ' guardadas · se bloquea a los 5 min sin uso'));
+  root.appendChild(barra);
+
+  if (_bv.aviso) {
+    var av = el('div', {class:'card', style:'padding:14px 16px;border-color:#F59E0B;background:#FFFBEB'});
+    av.appendChild(el('div', {style:'font-size:14px;white-space:pre-wrap'}, _bv.aviso));
+    var bx = el('button', {class:'btn', style:'margin-top:10px'}, 'Entendido'); bx.onclick = function() { _bv.aviso = ''; bvRender(); };
+    av.appendChild(bx); root.appendChild(av);
+  }
+  if (_bv.importando) root.appendChild(bvPanelImport());
+  if (_bv.editando) root.appendChild(bvPanelEditor());
+
+  var q = el('input', {type:'search', placeholder:'Buscar por nombre, sitio o usuario…', value:_bv.filtro, autocomplete:'off', style:'width:100%;padding:10px 12px;border:1px solid #CBD5E1;border-radius:10px;font:inherit;margin-bottom:12px'});
+  q.oninput = function() { _bv.filtro = q.value; bvPintarLista(lista); };
+  root.appendChild(q);
+  var lista = el('div', {});
+  root.appendChild(lista);
+  bvPintarLista(lista);
+  setApp(root);
+}
+function bvPantallaClave() {
+  var card = el('div', {class:'card', style:'padding:22px;max-width:460px'});
+  var inp = function(ph) { return el('input', {type:'password', placeholder:ph, autocomplete:'off', style:'width:100%;padding:10px 12px;border:1px solid #CBD5E1;border-radius:10px;font:inherit;margin-top:10px'}); };
+  var msg = el('div', {style:'margin-top:10px;font-size:13px;color:#A32D2D;min-height:18px'});
+  if (!_bv.cfg) {
+    card.appendChild(el('div', {style:'font-weight:600;font-size:16px;margin-bottom:6px'}, 'Crear la bóveda'));
+    card.appendChild(el('div', {style:'font-size:13px;color:#64748B'}, 'Elegí una clave maestra de al menos ' + BV_MIN + ' caracteres. No se guarda en ningún lado: si la perdés, las contraseñas no se pueden recuperar. Anotala en papel y guardala en un lugar seguro.'));
+    var p1 = inp('Clave maestra'), p2 = inp('Repetí la clave maestra');
+    var b = el('button', {class:'btn btnp', style:'margin-top:12px'}, 'Crear bóveda');
+    b.onclick = function() {
+      if (p1.value.length < BV_MIN) { msg.textContent = 'La clave tiene que tener al menos ' + BV_MIN + ' caracteres.'; return; }
+      if (p1.value !== p2.value) { msg.textContent = 'Las dos claves no coinciden.'; return; }
+      b.disabled = true; b.textContent = 'Creando…'; msg.textContent = '';
+      var salt = crypto.getRandomValues(new Uint8Array(16));
+      bvDerivar(p1.value, salt).then(function(key) {
+        return bvCifrar(key, {v:'qp-boveda-v1'}).then(function(c) {
+          return contactosFetch('panel_boveda', {method:'POST', body:{tipo:'config', datos:c.datos, iv:c.iv, salt:bvB64(salt)}}).then(function(rows) {
+            _bv.cfg = rows[0]; _bv.key = key; _bv.items = []; bvRender();
+          });
+        });
+      }).catch(function(e) { b.disabled = false; b.textContent = 'Crear bóveda'; msg.textContent = 'No se pudo crear: ' + e.message; });
+    };
+    card.appendChild(p1); card.appendChild(p2); card.appendChild(b);
+  } else {
+    card.appendChild(el('div', {style:'font-weight:600;font-size:16px;margin-bottom:6px'}, 'Bóveda bloqueada'));
+    var p = inp('Clave maestra');
+    var b2 = el('button', {class:'btn btnp', style:'margin-top:12px'}, 'Desbloquear');
+    var abrir = function() {
+      if (!p.value) return;
+      b2.disabled = true; b2.textContent = 'Abriendo…'; msg.textContent = '';
+      bvDerivar(p.value, bvUnB64(_bv.cfg.salt)).then(function(key) {
+        return bvDescifrar(key, _bv.cfg).then(function(o) {
+          if (!o || o.v !== 'qp-boveda-v1') throw new Error('x');
+          _bv.key = key; return bvCargarItems();
+        });
+      }).then(function() { bvRender(); }).catch(function() { _bv.key = null; b2.disabled = false; b2.textContent = 'Desbloquear'; msg.textContent = 'Clave incorrecta.'; });
+    };
+    b2.onclick = abrir; p.onkeydown = function(e) { if (e.key === 'Enter') abrir(); };
+    card.appendChild(p); card.appendChild(b2);
+    setTimeout(function() { p.focus(); }, 50);
+  }
+  card.appendChild(msg);
+  return card;
+}
+function bvPanelEditor() {
+  var it = _bv.editando, nuevo = !it.id;
+  var card = el('div', {class:'card', style:'padding:16px;margin-bottom:12px'});
+  card.appendChild(el('div', {style:'font-weight:600;margin-bottom:8px'}, nuevo ? 'Nueva contraseña' : 'Editar contraseña'));
+  var campos = {};
+  function campo(k, lab, tipo, val) {
+    card.appendChild(el('label', {style:'display:block;font-size:12px;font-weight:600;margin:8px 0 3px'}, lab));
+    var i = tipo === 'area' ? el('textarea', {style:'width:100%;min-height:60px;padding:9px 11px;border:1px solid #CBD5E1;border-radius:8px;font:inherit'}) : el('input', {type:tipo, autocomplete:'off', style:'width:100%;padding:9px 11px;border:1px solid #CBD5E1;border-radius:8px;font:inherit'});
+    i.value = val || ''; campos[k] = i; card.appendChild(i); return i;
+  }
+  campo('titulo', 'Nombre', 'text', it.titulo); campo('url', 'Sitio (URL)', 'text', it.url); campo('usuario', 'Usuario o email', 'text', it.usuario);
+  var cl = campo('clave', 'Contraseña', 'text', it.clave);
+  var bg = el('button', {class:'btn', style:'margin-top:6px'}, 'Generar contraseña fuerte'); bg.onclick = function() { cl.value = bvGenerar(20); };
+  card.appendChild(bg);
+  campo('notas', 'Notas', 'area', it.notas);
+  var msg = el('div', {style:'margin-top:8px;font-size:13px;color:#A32D2D'});
+  var fila = el('div', {style:'display:flex;gap:6px;margin-top:12px'});
+  var bs = el('button', {class:'btn btnp'}, 'Guardar'); var bc = el('button', {class:'btn'}, 'Cancelar');
+  bc.onclick = function() { _bv.editando = null; bvRender(); };
+  bs.onclick = function() {
+    var o = {titulo:campos.titulo.value.trim(), url:campos.url.value.trim(), usuario:campos.usuario.value.trim(), clave:campos.clave.value, notas:campos.notas.value};
+    if (!o.titulo) { msg.textContent = 'Poné un nombre.'; return; }
+    bs.disabled = true;
+    bvCifrar(_bv.key, o).then(function(c) {
+      if (nuevo) return contactosFetch('panel_boveda', {method:'POST', body:{tipo:'item', datos:c.datos, iv:c.iv}}).then(function(rows) { o.id = rows[0].id; _bv.items.push(o); });
+      return contactosFetch('panel_boveda?id=eq.' + it.id, {method:'PATCH', body:{datos:c.datos, iv:c.iv, updated_at:new Date().toISOString()}, prefer:'return=minimal'}).then(function() { o.id = it.id; _bv.items = _bv.items.map(function(x) { return x.id === it.id ? o : x; }); });
+    }).then(function() { _bv.editando = null; bvRender(); }).catch(function(e) { bs.disabled = false; msg.textContent = 'No se pudo guardar: ' + e.message; });
+  };
+  fila.appendChild(bs); fila.appendChild(bc); card.appendChild(fila); card.appendChild(msg);
+  return card;
+}
+function bvPanelImport() {
+  var im = _bv.importando;
+  var card = el('div', {class:'card', style:'padding:16px;margin-bottom:12px'});
+  card.appendChild(el('div', {style:'font-weight:600;margin-bottom:6px'}, 'Importar desde Chrome'));
+  card.appendChild(el('div', {style:'font-size:14px'}, 'El archivo tiene ' + im.total + ' contraseñas. Nuevas para importar: ' + im.nuevos.length + (im.total - im.nuevos.length ? ' (' + (im.total - im.nuevos.length) + ' ya estaban)' : '') + '.'));
+  var fila = el('div', {style:'display:flex;gap:6px;margin-top:12px'});
+  var bi = el('button', {class:'btn btnp'}, 'Importar ' + im.nuevos.length); var bc = el('button', {class:'btn'}, 'Cancelar');
+  bc.onclick = function() { _bv.importando = null; bvRender(); };
+  bi.disabled = !im.nuevos.length;
+  bi.onclick = function() {
+    bi.disabled = true; bi.textContent = 'Importando…';
+    var trozos = []; for (var i = 0; i < im.nuevos.length; i += 100) trozos.push(im.nuevos.slice(i, i + 100));
+    trozos.reduce(function(p, t) {
+      return p.then(function() {
+        return Promise.all(t.map(function(o) { return bvCifrar(_bv.key, o); })).then(function(cs) {
+          return contactosFetch('panel_boveda', {method:'POST', body:cs.map(function(c) { return {tipo:'item', datos:c.datos, iv:c.iv}; })});
+        });
+      });
+    }, Promise.resolve()).then(function() { return bvCargarItems(); }).then(function() {
+      _bv.importando = null;
+      _bv.aviso = 'Listo: se importaron ' + im.nuevos.length + ' contraseñas.\n\nAhora:\n1) Borrá el archivo CSV de tu compu y vaciá la papelera.\n2) En Chrome: Contraseñas → seleccioná todas y eliminá.';
+      bvRender();
+    }).catch(function(e) { bi.disabled = false; bi.textContent = 'Importar ' + im.nuevos.length; toastContactos('No se pudo importar: ' + e.message); });
+  };
+  fila.appendChild(bi); fila.appendChild(bc); card.appendChild(fila);
+  return card;
+}
+function bvPintarLista(box) {
+  box.innerHTML = '';
+  var f = _bv.filtro.trim().toLowerCase();
+  var lista = _bv.items.filter(function(x) { return !f || (x.titulo + ' ' + x.url + ' ' + x.usuario).toLowerCase().indexOf(f) > -1; })
+    .sort(function(a, b) { return String(a.titulo).toLowerCase() < String(b.titulo).toLowerCase() ? -1 : 1; });
+  if (!lista.length) { var v = el('div', {class:'card'}); v.appendChild(el('div', {class:'emp'}, _bv.items.length ? 'Sin resultados.' : 'Todavía no hay contraseñas. Importá el CSV de Chrome o creá una nueva.')); box.appendChild(v); return; }
+  lista.forEach(function(x) {
+    var c = el('div', {class:'card', style:'padding:12px 16px'});
+    var t = el('div', {style:'display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start'});
+    var izq = el('div', {});
+    izq.appendChild(el('div', {style:'font-weight:600;font-size:15px'}, x.titulo));
+    if (x.url) izq.appendChild(el('div', {style:'font-size:12px;color:#94A3B8;word-break:break-all'}, x.url));
+    izq.appendChild(el('div', {style:'font-size:13px;color:#475569;margin-top:2px'}, x.usuario || '(sin usuario)'));
+    if (_bv.mostrar[x.id]) izq.appendChild(el('div', {style:'font-family:monospace;font-size:13px;margin-top:4px;word-break:break-all'}, x.clave));
+    if (_bv.mostrar[x.id] && x.notas) izq.appendChild(el('div', {style:'font-size:12px;color:#64748B;margin-top:4px;white-space:pre-wrap'}, x.notas));
+    t.appendChild(izq);
+    var ac = el('div', {style:'display:flex;gap:6px;flex-wrap:wrap'});
+    var b1 = el('button', {class:'btn'}, 'Copiar usuario'); b1.onclick = function() { bvCopiar(x.usuario || '', 'Usuario'); };
+    var b2 = el('button', {class:'btn btnp'}, 'Copiar clave'); b2.onclick = function() { bvCopiar(x.clave || '', 'Contraseña'); };
+    var b3 = el('button', {class:'btn'}, _bv.mostrar[x.id] ? 'Ocultar' : 'Ver'); b3.onclick = function() { _bv.mostrar[x.id] = !_bv.mostrar[x.id]; bvPintarLista(box); };
+    var b4 = el('button', {class:'btn'}, 'Editar'); b4.onclick = function() { _bv.editando = Object.assign({}, x); _bv.importando = null; bvRender(); window.scrollTo(0, 0); };
+    var b5 = el('button', {class:'btn', style:'color:#A32D2D'}, 'Eliminar'); var arm = false;
+    b5.onclick = function() {
+      if (!arm) { arm = true; b5.textContent = '¿Seguro? Tocá de nuevo'; setTimeout(function() { arm = false; b5.textContent = 'Eliminar'; }, 4000); return; }
+      contactosFetch('panel_boveda?id=eq.' + x.id, {method:'DELETE', prefer:'return=minimal'}).then(function() { _bv.items = _bv.items.filter(function(y) { return y.id !== x.id; }); bvRender(); }).catch(function(e) { toastContactos('No se pudo eliminar: ' + e.message); });
+    };
+    [b1, b2, b3, b4, b5].forEach(function(b) { ac.appendChild(b); });
+    t.appendChild(ac); c.appendChild(t); box.appendChild(c);
+  });
+}
+
 function toastContactos(msg) {
   var t = el('div', {style:'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#0F172A;color:#fff;padding:10px 18px;border-radius:10px;font-size:13px;z-index:9999'}, msg);
   document.body.appendChild(t); setTimeout(function(){ t.remove(); }, 3500);

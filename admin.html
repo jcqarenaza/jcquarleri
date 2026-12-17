@@ -270,7 +270,7 @@ function unlockPanel(token, usuario, refresh) {
     return;
   }
   // Tabs solo para superadmin
-  ['nb-dash','nb-sistemas','nb-clientes','nb-contactos','nb-cobros','nb-salud','nb-gastos'].forEach(function(id){
+  ['nb-dash','nb-sistemas','nb-clientes','nb-contactos','nb-boveda','nb-cobros','nb-salud','nb-gastos'].forEach(function(id){
     var b = document.getElementById(id); if (b) b.style.display = esSuperAdmin ? '' : 'none';
   });
   // Tab partners: superadmin y partner
@@ -429,7 +429,7 @@ async function doLogin() {
         window._onAuthReady = function(usuario) {
           var esPartner2 = usuario && usuario.rol === 'partner';
           var esSuperAdmin2 = !usuario || usuario.rol === 'superadmin';
-          ['nb-dash','nb-sistemas','nb-clientes','nb-contactos','nb-cobros','nb-salud','nb-gastos'].forEach(function(id){
+          ['nb-dash','nb-sistemas','nb-clientes','nb-contactos','nb-boveda','nb-cobros','nb-salud','nb-gastos'].forEach(function(id){
             var b = document.getElementById(id); if (b) b.style.display = esSuperAdmin2 ? '' : 'none';
           });
           var btnP = document.getElementById('nb-partners');
@@ -466,6 +466,7 @@ async function doLogin() {
       <button class="nb" id="nb-sistemas" onclick="go('sistemas')"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h2M14 8h2M8 12h2M14 12h2M10 21v-4h4v4"/></svg><span>Sistemas</span></button>
       <button class="nb" id="nb-clientes" onclick="go('clientes')"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5M17 11a3 3 0 1 0 0-6M18 14.8c2 .6 3.2 2.4 3.5 5.2"/></svg><span>Clientes</span></button>
       <button class="nb" id="nb-contactos" onclick="go('contactos')"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg><span>Contactos</span><span class="badge" id="cbadge" style="display:none">0</span></button>
+      <button class="nb" id="nb-boveda" onclick="go('boveda')"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>Contraseñas</span></button>
       <button class="nb" id="nb-cobros" onclick="go('cobros')"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M14.5 9.5h-3.8a1.8 1.8 0 0 0 0 3.6h2.6a1.8 1.8 0 0 1 0 3.6H9.5"/></svg><span>Cobros</span><span class="badge" id="abadge" style="display:none">0</span></button>
       <div class="nsec">Salud y finanzas</div>
       <button class="nb" id="nb-salud" onclick="go('salud')"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Salud</span></button>
