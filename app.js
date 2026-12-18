@@ -1425,7 +1425,7 @@ function vSistemas() {
               var ultT = talleres.reduce(function(u,t){ return (!u||t.ultima_orden>u)?t.ultima_orden:u; },null);
               var totPend = talleres.reduce(function(s,t){ return s+(t.presupuestos_pendientes||0); },0);
               // Cargar conteos por estado desde orders directamente
-              fetch(cortUrl+'/rest/v1/orders?select=status',{headers:{apikey:cortKey,Authorization:'Bearer '+cortKey}}).then(function(r){return r.json();}).then(function(allOrders){
+              fetch(cortUrl+'/rest/v1/orders?select=status&deleted_at=is.null',{headers:{apikey:cortKey,Authorization:'Bearer '+cortKey}}).then(function(r){return r.json();}).then(function(allOrders){
                 var ingresados = (allOrders||[]).length;
                 var enProd = (allOrders||[]).filter(function(o){ return o.status==='en_produccion'; }).length;
                 var entregados = (allOrders||[]).filter(function(o){ return o.status==='entregado'; }).length;
@@ -1454,7 +1454,7 @@ function vSistemas() {
                   var vcto = dias!==null ? el('div',{style:'font-size:11px;color:'+(dias<=7?'#A32D2D':dias<=30?'#854F0B':'#94a3b8')},'Vence '+fdate(t.fecha_vencimiento)+(dias<=30?' ('+dias+'d)':'')) : el('span',{});
                   return [el('div',{},t.nombre), el('div',{style:'font-size:11px;color:#94a3b8'},t.slug||''), vcto]; 
                 }, detailFn:function(t){
-                  return fetch(cortUrl+'/rest/v1/orders?taller_id=eq.'+t.taller_id+'&select=numero,material,total_price,status,created_at&order=created_at.desc&limit=10',{headers:{apikey:cortKey,Authorization:'Bearer '+cortKey}}).then(function(r){return r.json();}).then(function(rows){ return (rows||[]).map(function(o){return{numero:o.numero,desc:o.material,total:Number(o.total_price||0),estado:o.status,fecha:o.created_at};}); });
+                  return fetch(cortUrl+'/rest/v1/orders?taller_id=eq.'+t.taller_id+'&select=numero,material,total_price,status,created_at&deleted_at=is.null&order=created_at.desc&limit=10',{headers:{apikey:cortKey,Authorization:'Bearer '+cortKey}}).then(function(r){return r.json();}).then(function(rows){ return (rows||[]).map(function(o){return{numero:o.numero,desc:o.material,total:Number(o.total_price||0),estado:o.status,fecha:o.created_at};}); });
                 }},
                 {label:'Plan', val:function(t){ return t.plan||'-'; }},
                 {label:'Pedidos mes', center:true, color:'#0B9EDA', bold:true, val:function(t){ return String(t.ordenes_mes||0); }},
@@ -1911,7 +1911,8 @@ function mImportarGitHub() {
 function cargarMetricasSis(s, row) {
   var nombreL = (s.nombre||''). toLowerCase();
   var esPiamonte = nombreL.indexOf('piamonte') >= 0;
-    (esPiamonte && s.supabase_url && s.supabase_key
+  var esCortelab = nombreL.indexOf('cortelab') >= 0;
+    (esCortelab && s.supabase_url && s.supabase_key ? metricasCortelabPanel(s) : esPiamonte && s.supabase_url && s.supabase_key
       // Piamonte: comprobantes tiene RLS solo para authenticated; se lee por RPC agregada (get_metricas_panel) con la anon key
       ? fetch(s.supabase_url.replace(/\/$/, '') + '/rest/v1/rpc/get_metricas_panel', {
           method: 'POST',
@@ -1949,6 +1950,23 @@ function cargarMetricasSis(s, row) {
   }).catch(function(e) {
     row.innerHTML = '';
     row.appendChild(el('div', {style:'padding:10px 16px;font-size:12px;color:#94a3b8;grid-column:1/-1'}, 'Metricas no disponibles: ' + e.message));
+  });
+}
+
+// Cortelab: los pedidos eliminados (deleted_at con fecha) no cuentan en las métricas
+function metricasCortelabPanel(s) {
+  var base = s.supabase_url.replace(/\/$/, '') + '/rest/v1/orders';
+  var h = {apikey:s.supabase_key, Authorization:'Bearer ' + s.supabase_key};
+  var hoy = new Date(), ini = new Date(hoy.getFullYear(), hoy.getMonth(), 1).toISOString(), q = '&deleted_at=is.null';
+  return Promise.all([
+    fetch(base + '?select=id' + q, {headers:Object.assign({'Range-Unit':'items', 'Range':'0-0', 'Prefer':'count=exact'}, h)}),
+    fetch(base + '?select=total_price&created_at=gte.' + ini + q + '&limit=5000', {headers:h}).then(function(r){ return r.json(); }),
+    fetch(base + '?select=created_at&order=created_at.desc&limit=1' + q, {headers:h}).then(function(r){ return r.json(); })
+  ]).then(function(r) {
+    if (!r[0].ok) throw new Error('HTTP ' + r[0].status);
+    var total = parseInt((r[0].headers.get('content-range') || '').split('/')[1] || '0', 10);
+    var mes = Array.isArray(r[1]) ? r[1] : [];
+    return {total_orders:total, month_orders:mes.length, total_revenue:mes.reduce(function(t, o){ return t + Number(o.total_price || 0); }, 0), last_order:(Array.isArray(r[2]) && r[2][0]) ? r[2][0].created_at : null};
   });
 }
 
