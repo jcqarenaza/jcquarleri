@@ -2046,6 +2046,9 @@ function vClientes() {
         var subInfo = [cl.empresa, cl.email, cl.telefono].filter(function(x){ return x && String(x).trim(); }).join(' - ');
         info.appendChild(el('div', {style:'font-size:12px;color:#94a3b8'}, subInfo));
         ch.appendChild(info);
+        var btnAs = el('button', {class:'btn btnsm btnp', style:'margin-left:4px'}, '+ Sistema');
+        (function(c){ btnAs.onclick = function(){ mAsignar(c.id, c.nombre); }; })(cl);
+        ch.appendChild(btnAs);
         var btnE = el('button', {class:'btn btnsm', style:'margin-left:4px'}, 'Editar');
         (function(c){ btnE.onclick = function(){ mEditCliente(c); }; })(cl);
         ch.appendChild(btnE);
@@ -3147,8 +3150,10 @@ function mEditCliente(cl) {
 
 // ASIGNAR SISTEMA
 function mAsignar(cid, cn) {
-  dbGet('panel_sistemas').then(function(sis) {
-    if (!sis.length) { alert('Primero crea un sistema.'); return; }
+  Promise.all([dbGet('panel_sistemas'), sbFetch('panel_asignaciones?cliente_id=eq.' + cid + '&select=sistema_id')]).then(function(r) {
+    var yaTiene = {}; (r[1]||[]).forEach(function(x){ yaTiene[x.sistema_id] = 1; });
+    var sis = (r[0]||[]).filter(function(s){ return s.activo !== false && !yaTiene[s.id]; });
+    if (!sis.length) { toastContactos((r[0]||[]).length ? cn + ' ya tiene todos los sistemas activos asignados.' : 'Primero creá un sistema.'); return; }
     openM(makeModal('Asignar sistema a ' + cn, function(body) {
       var info = el('div', {style:'background:#F0F9FF;border:.5px solid #BAE6FD;border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:12px;color:#0369A1'});
       info.appendChild(document.createTextNode('Los precios de implementación y fee se configuran desde Fases una vez asignado.'));
@@ -3167,7 +3172,7 @@ function mAsignar(cid, cn) {
           fee_mensual:0, dia_cobro:Number(gv('asdia')||1),
           fecha_inicio:gv('asfec'), notas:gv('asnot')||null
         }).then(function(){ closeM(); vClientes(); })
-        .catch(function(e){ alert('Error: '+e.message); ok.textContent='Asignar'; ok.disabled=false; });
+        .catch(function(e){ toastContactos('No se pudo asignar: '+e.message); ok.textContent='Asignar'; ok.disabled=false; });
       };
       foot.appendChild(ok);
     }));
