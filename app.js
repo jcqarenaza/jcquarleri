@@ -307,7 +307,7 @@ function getSisIconEl(nombre, size) {
   size = size || 20;
   var logos = {'ConeOS':'https://jcquarleri.vercel.app/coneos-logo.png','El Piamonte':'https://jcquarleri.vercel.app/piamonte-logo.png'};
   if (logos[nombre]) return el('img',{src:logos[nombre],style:'width:'+size+'px;height:'+size+'px;object-fit:contain;border-radius:4px;vertical-align:middle'});
-  var emojis = {'Cortelab':'📐','MobixERP':'📱'};
+  var emojis = {'Cortelab':'📐','MobixERP':'📱','Store':'🛒'};
   return el('span',{style:'font-size:'+size+'px'},emojis[nombre]||'💻');
 }
 
@@ -1154,10 +1154,11 @@ function vSistemas() {
         'El Piamonte': {letra:'EP', color:'#0284C7', bgLetra:'#E0F2FE', emoji:'🚗', logoUrl:'https://jcquarleri.vercel.app/piamonte-logo.png'},
         'MobixERP':    {letra:'MX', color:'#7C3AED', bgLetra:'#EDE9FE', emoji:'📱'},
         'ConeOS':      {letra:'CO', color:'#F59E0B', bgLetra:'#FEF3C7', emoji:'🍦', logoUrl:'https://jcquarleri.vercel.app/coneos-logo.png'},
+        'Store':       {letra:'ST', color:'#0D9488', bgLetra:'#CCFBF1', emoji:'🛒'},
       };
 
       sis.forEach(function(s) {
-        var cfg = SIS_CONFIG[s.nombre] || {letra:'--', color:'#64748B', bgLetra:'#F1F5F9'};
+        var cfg = SIS_CONFIG[s.nombre] || {letra:((s.nombre||'').replace(/[^A-Za-z0-9\u00C0-\u017F]/g,'').slice(0,2).toUpperCase() || '--'), color:'#64748B', bgLetra:'#F1F5F9'};
         var card = el('div', {class:'card', style:'margin-bottom:14px;padding:0'});
 
         // Header igual a ConeOS: dos filas, toggle+editar a la derecha
@@ -1472,6 +1473,8 @@ function vSistemas() {
             cargarMetricasSis(s, metRow);
           }
         } else {
+          metRow.style.display = 'grid';
+          metRow.style.gridTemplateColumns = 'repeat(auto-fit,minmax(100px,1fr))';
           [[fmt(s.costo_implementacion),'Implementacion'],[fmt(s.fee_mensual)+'/mes','Fee mensual'],[fmt(s.precio_empresa_extra||0),'Extra/entidad'],[s.url_produccion||'-','URL']].forEach(function(m) {
             var cell = el('div', {style:'padding:10px 14px;text-align:center;border-right:.5px solid #E2E8F0'});
             cell.appendChild(el('div', {style:'font-size:13px;font-weight:600;color:#1a2e4a'}, m[0]));
