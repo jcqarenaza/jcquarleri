@@ -686,9 +686,10 @@ function vRentabilidad() {
     cargar(),
     sbFetch('panel_gastos?select=*&activo=eq.true').catch(function(){ return []; }),
     qpDolarOficial().catch(function(){ return null; }),
-    sbFetch('panel_config?select=clave,valor&clave=in.(rent_horas,rent_valor_hora)').catch(function(){ return []; })
+    sbFetch('panel_config?select=clave,valor&clave=in.(rent_horas,rent_valor_hora)').catch(function(){ return []; }),
+    sbFetch('panel_gastos_pagos?select=fecha,created_at,monto_ars').catch(function(){ return []; })
   ]).then(function(r) {
-    var D = r[0], gastos = r[1] || [], dol = r[2], cfgRows = r[3] || [];
+    var D = r[0], gastos = r[1] || [], dol = r[2], cfgRows = r[3] || [], pagosGasto = r[4] || [];
     var tc = dol && dol.venta ? Number(dol.venta) : 0;
     var horas = {}, valorHora = 0;
     cfgRows.forEach(function(c) {
@@ -718,6 +719,30 @@ function vRentabilidad() {
       });
       return {s:s, activo:s.activo !== false, fee:fee, cobImpl:cobImpl, cobFee:cobFee, pend:pend, costo:(s.activo !== false ? costoPorSis : 0), clientes:asigs.length};
     });
+    // Acumulado desde que arrancó cada sistema: costos realmente pagados, mes a mes, repartidos entre los sistemas que ya existían ese mes
+    function mesDe(x) { return String(x).slice(0,7); }
+    var costoMes = {};
+    pagosGasto.forEach(function(p) {
+      var f = String(p.fecha||'').slice(0,10), cr = p.created_at ? String(p.created_at).slice(0,10) : '';
+      var ef = (cr && f > cr) ? cr : f; if (!ef) return;
+      costoMes[mesDe(ef)] = (costoMes[mesDe(ef)] || 0) + Number(p.monto_ars||0);
+    });
+    var hoyMes = mesDe(new Date().toISOString());
+    filas.forEach(function(f) {
+      var ini = f.s.created_at ? String(f.s.created_at).slice(0,10) : '';
+      D.cobs.forEach(function(c) { var a = c._asig || {}; if (a.sistema_id === f.s.id && c.created_at) { var d = String(c.created_at).slice(0,10); if (!ini || d < ini) ini = d; } });
+      f.inicio = ini ? mesDe(ini) : hoyMes;
+    });
+    var vivosIni = filas.filter(function(f){ return f.activo; });
+    var costoAcum = {}; filas.forEach(function(f){ costoAcum[f.s.id] = 0; });
+    var totCostoAcum = 0;
+    Object.keys(costoMes).sort().forEach(function(m) {
+      var existentes = vivosIni.filter(function(f){ return f.inicio <= m; });
+      if (!existentes.length) return;
+      existentes.forEach(function(f){ costoAcum[f.s.id] += costoMes[m] / existentes.length; });
+      totCostoAcum += costoMes[m];
+    });
+    filas.forEach(function(f){ f.costoAcum = f.activo ? costoAcum[f.s.id] : 0; });
     var vivos = filas.filter(function(f){ return f.activo; });
     var inactivos = filas.filter(function(f){ return !f.activo && (f.cobImpl + f.cobFee) > 0; });
     var totFee = vivos.reduce(function(t, f){ return t + f.fee; }, 0), totCosto = costoInfra + costoIA;
@@ -738,6 +763,16 @@ function vRentabilidad() {
       resumen.appendChild(c);
     });
     wrap.appendChild(resumen);
+
+    var totCobAcum = filas.reduce(function(s, f){ return s + f.cobImpl + f.cobFee; }, 0);
+    var resumen2 = el('div', {style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px'});
+    [['Cobrado desde que empezó', fmt(Math.round(totCobAcum)), '#3D8A32'], ['Costos pagados desde que empezó', fmt(Math.round(totCostoAcum)), '#E5584F'], ['Resultado total', dinero(totCobAcum - totCostoAcum), (totCobAcum - totCostoAcum) >= 0 ? '#3D8A32' : '#E5584F']].forEach(function(k) {
+      var c = el('div', {class:'card', style:'padding:12px 14px;margin:0;text-align:center'});
+      c.appendChild(el('div', {style:'font-size:20px;font-weight:700;color:'+k[2]}, k[1]));
+      c.appendChild(el('div', {style:'font-size:11px;color:#94a3b8;margin-top:2px;text-transform:uppercase;letter-spacing:.04em'}, k[0]));
+      resumen2.appendChild(c);
+    });
+    wrap.appendChild(resumen2);
 
     var nota = el('div', {style:'font-size:12px;color:#64748B;margin-bottom:14px;line-height:1.5'});
     nota.appendChild(document.createTextNode('El costo (infraestructura ' + fmt(Math.round(costoInfra)) + ' + IA ' + fmt(Math.round(costoIA)) + ') se reparte en partes iguales entre los ' + activos.length + ' sistemas activos' + (tc ? ', con el dólar oficial a ' + fmt(tc) : ', con el dólar guardado en cada gasto') + '. Solo cuentan clientes reales (sin demos ni eliminados).'));
@@ -781,6 +816,11 @@ function vRentabilidad() {
       }
       card.appendChild(barra('Fee', f.fee, '#5BBD4E'));
       card.appendChild(barra('Costo', f.costo, '#E5584F'));
+      var cobTot = f.cobImpl + f.cobFee, resTot = cobTot - f.costoAcum;
+      var tot = el('div', {style:'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding:8px 10px;background:#F8FAFC;border-radius:8px;font-size:12px;color:#475569'});
+      tot.appendChild(el('span', {}, 'Desde ' + ymEtiqRent(f.inicio) + ': cobrado ' + fmt(Math.round(cobTot)) + ' − costos ' + fmt(Math.round(f.costoAcum))));
+      tot.appendChild(el('span', {style:'font-weight:700;font-size:14px;color:'+(resTot >= 0 ? '#3D8A32' : '#E5584F')}, 'Total: ' + dinero(resTot)));
+      card.appendChild(tot);
       card.appendChild(el('div', {style:'font-size:12px;color:#64748B;margin-top:8px'}, 'Cobrado en total: ' + fmt(f.cobImpl + f.cobFee) + ' (implementación ' + fmt(f.cobImpl) + ' · fees ' + fmt(f.cobFee) + ')' + (f.pend > 0 ? ' · pendiente ' + fmt(f.pend) : '')));
 
       var tiempo = el('div', {style:'display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:.5px solid #E2E8F0;font-size:12px;color:#475569'});
@@ -816,6 +856,8 @@ function vRentabilidad() {
     var c = el('div', {class:'card'}); c.appendChild(el('div', {class:'emp'}, 'No se pudo armar el informe: ' + e.message)); setApp(c);
   });
 }
+
+function ymEtiqRent(k) { var M = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre']; return M[Number(k.slice(5,7))-1] + ' ' + k.slice(0,4); }
 
 function toastContactos(msg) {
   var t = el('div', {style:'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#0F172A;color:#fff;padding:10px 18px;border-radius:10px;font-size:13px;z-index:9999'}, msg);
