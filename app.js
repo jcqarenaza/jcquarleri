@@ -680,6 +680,7 @@ function bvPintarLista(box) {
 // ── RENTABILIDAD POR SISTEMA ───────────────────────────────────
 // Fee mensual de clientes reales vs costo mensual (gastos activos repartidos en partes iguales entre los sistemas activos).
 // Horas por sistema y valor de la hora se guardan en panel_config (rent_horas, rent_valor_hora).
+var rentAnio = 'todo';
 function vRentabilidad() {
   loading();
   Promise.all([
@@ -813,9 +814,32 @@ function vRentabilidad() {
     });
     wrap.appendChild(resumen);
 
-    var totCobAcum = filas.reduce(function(s, f){ return s + f.cobImpl + f.cobFee; }, 0);
+    // período elegido: todo lo que va desde que empezó, o un año calendario (datos reales)
+    var aniosSet = {}; Object.keys(costoMes).forEach(function(m){ aniosSet[m.slice(0,4)] = 1; });
+    filas.forEach(function(f){ Object.keys(f.cobPorMes).forEach(function(m){ aniosSet[m.slice(0,4)] = 1; }); });
+    var anios = Object.keys(aniosSet).sort();
+    if (rentAnio !== 'todo' && anios.indexOf(rentAnio) < 0) rentAnio = 'todo';
+    function enPeriodo(m) { return rentAnio === 'todo' || m.slice(0,4) === rentAnio; }
+    function per(f) {
+      var cob = 0, cos = 0;
+      Object.keys(f.cobPorMes).forEach(function(m){ if (enPeriodo(m)) cob += f.cobPorMes[m].impl + f.cobPorMes[m].fee; });
+      Object.keys(f.costoPorMes || {}).forEach(function(m){ if (enPeriodo(m)) cos += f.costoPorMes[m]; });
+      return {cob:cob, cos:cos};
+    }
+    var empresaPer = 0; Object.keys(empresaPorMes).forEach(function(m){ if (enPeriodo(m)) empresaPer += empresaPorMes[m]; });
+    var etqPer = rentAnio === 'todo' ? 'desde que empezó' : 'en ' + rentAnio;
+    var selA = el('div', {style:'display:flex;gap:6px;margin-bottom:12px;align-items:center;flex-wrap:wrap'});
+    selA.appendChild(el('span', {style:'font-size:12px;color:#64748B'}, 'Período:'));
+    [['todo','Desde que empezó']].concat(anios.map(function(y){ return [y, y]; })).forEach(function(o) {
+      var b = el('button', {class:'btn' + (rentAnio === o[0] ? ' btnp' : '')}, o[1]);
+      b.onclick = function(){ rentAnio = o[0]; vRentabilidad(); };
+      selA.appendChild(b);
+    });
+    wrap.appendChild(selA);
+    var totCobAcum = filas.reduce(function(s, f){ return s + per(f).cob; }, 0);
+    var totCostoAcum = filas.reduce(function(s, f){ return s + per(f).cos; }, 0) + empresaPer;
     var resumen2 = el('div', {style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px'});
-    [['Cobrado desde que empezó', fmt(Math.round(totCobAcum)), '#3D8A32'], ['Costos pagados desde que empezó', fmt(Math.round(totCostoAcum)), '#E5584F'], ['Resultado total', dinero(totCobAcum - totCostoAcum), (totCobAcum - totCostoAcum) >= 0 ? '#3D8A32' : '#E5584F']].forEach(function(k) {
+    [['Cobrado ' + etqPer, fmt(Math.round(totCobAcum)), '#3D8A32'], ['Costos pagados ' + etqPer, fmt(Math.round(totCostoAcum)), '#E5584F'], ['Resultado ' + (rentAnio === 'todo' ? 'total' : rentAnio), dinero(totCobAcum - totCostoAcum), (totCobAcum - totCostoAcum) >= 0 ? '#3D8A32' : '#E5584F']].forEach(function(k) {
       var c = el('div', {class:'card', style:'padding:12px 14px;margin:0;text-align:center'});
       c.appendChild(el('div', {style:'font-size:20px;font-weight:700;color:'+k[2]}, k[1]));
       c.appendChild(el('div', {style:'font-size:11px;color:#94a3b8;margin-top:2px;text-transform:uppercase;letter-spacing:.04em'}, k[0]));
@@ -873,9 +897,9 @@ function vRentabilidad() {
       }
       card.appendChild(barra('Fee', f.fee, '#5BBD4E'));
       card.appendChild(barra('Costo', f.costo, '#E5584F'));
-      var cobTot = f.cobImpl + f.cobFee, resTot = cobTot - f.costoAcum;
+      var pf = per(f), cobTot = pf.cob, resTot = pf.cob - pf.cos;
       var tot = el('div', {style:'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding:8px 10px;background:#F8FAFC;border-radius:8px;font-size:12px;color:#475569'});
-      tot.appendChild(el('span', {}, 'Desde ' + ymEtiqRent(f.inicio) + ' (doble click: mes a mes) · cobrado ' + fmt(Math.round(cobTot)) + ' − costos ' + fmt(Math.round(f.costoAcum))));
+      tot.appendChild(el('span', {}, (rentAnio === 'todo' ? 'Desde ' + ymEtiqRent(f.inicio) : 'En ' + rentAnio) + ' (doble click: mes a mes) · cobrado ' + fmt(Math.round(cobTot)) + ' − costos ' + fmt(Math.round(pf.cos))));
       tot.appendChild(el('span', {style:'font-weight:700;font-size:14px;color:'+(resTot >= 0 ? '#3D8A32' : '#E5584F')}, 'Total: ' + dinero(resTot)));
       card.appendChild(tot);
       card.appendChild(el('div', {style:'font-size:12px;color:#64748B;margin-top:8px'}, 'Cobrado en total: ' + fmt(f.cobImpl + f.cobFee) + ' (implementación ' + fmt(f.cobImpl) + ' · fees ' + fmt(f.cobFee) + ')' + (f.pend > 0 ? ' · pendiente ' + fmt(f.pend) : '')));
@@ -905,7 +929,7 @@ function vRentabilidad() {
       te.appendChild(el('span', {style:'font-weight:600;font-size:15px'}, 'Empresa (panel y gestión)'));
       te.appendChild(el('span', {style:'font-weight:700;font-size:16px;color:#E5584F'}, '-' + fmt(Math.round(empresaMes)) + ' /mes'));
       ce.appendChild(te);
-      ce.appendChild(el('div', {style:'font-size:12px;color:#64748B;margin-top:8px;line-height:1.5'}, 'Es la parte de MobixERP que en realidad es de la empresa, porque comparte base con el panel (' + pctEmpresa + '% de lo que le tocaba). No se le asigna a ningún cliente: la pagan las ganancias de todos los sistemas. Desde que empezó: ' + fmt(Math.round(empresaAcum)) + '.'));
+      ce.appendChild(el('div', {style:'font-size:12px;color:#64748B;margin-top:8px;line-height:1.5'}, 'Es la parte de MobixERP que en realidad es de la empresa, porque comparte base con el panel (' + pctEmpresa + '% de lo que le tocaba). No se le asigna a ningún cliente: la pagan las ganancias de todos los sistemas. ' + (rentAnio === 'todo' ? 'Desde que empezó' : 'En ' + rentAnio) + ': ' + fmt(Math.round(empresaPer)) + '.'));
       wrap.appendChild(ce);
     }
 
@@ -916,8 +940,8 @@ function vRentabilidad() {
       l.appendChild(getSisIconEl(f.s.nombre, 18)); l.appendChild(el('span', {style:'font-weight:500'}, f.s.nombre));
       l.appendChild(el('span', {style:'font-size:12px;color:#94a3b8'}, 'proyecto a medida · ' + ymEtiqRent(f.inicio) + ' a ' + ymEtiqRent(f.fin)));
       c.appendChild(l);
-      var rtI = f.cobImpl + f.cobFee - f.costoAcum;
-      c.appendChild(el('span', {style:'font-size:13px'}, 'Cobrado ' + fmt(f.cobImpl + f.cobFee) + ' − costos ' + fmt(Math.round(f.costoAcum)) + ' = '));
+      var pfI = per(f), rtI = pfI.cob - pfI.cos;
+      c.appendChild(el('span', {style:'font-size:13px'}, 'Cobrado ' + fmt(Math.round(pfI.cob)) + ' − costos ' + fmt(Math.round(pfI.cos)) + ' = '));
       c.appendChild(el('span', {style:'font-size:14px;font-weight:700;color:'+(rtI >= 0 ? '#3D8A32' : '#E5584F')}, 'Total: ' + dinero(rtI)));
       wrap.appendChild(c);
     });
