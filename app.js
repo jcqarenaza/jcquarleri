@@ -686,14 +686,14 @@ function vRentabilidad() {
     cargar(),
     sbFetch('panel_gastos?select=*&activo=eq.true').catch(function(){ return []; }),
     qpDolarOficial().catch(function(){ return null; }),
-    sbFetch('panel_config?select=clave,valor&clave=in.(rent_horas,rent_valor_hora)').catch(function(){ return []; }),
+    sbFetch('panel_config?select=clave,valor&clave=in.(rent_horas,rent_valor_hora,rent_pct_empresa)').catch(function(){ return []; }),
     sbFetch('panel_gastos_pagos?select=fecha,created_at,monto_ars').catch(function(){ return []; })
   ]).then(function(r) {
     var D = r[0], gastos = r[1] || [], dol = r[2], cfgRows = r[3] || [], pagosGasto = r[4] || [];
     var tc = dol && dol.venta ? Number(dol.venta) : 0;
-    var horas = {}, valorHora = 0;
+    var horas = {}, valorHora = 0, pctEmpresa = 50;
     cfgRows.forEach(function(c) {
-      try { if (c.clave === 'rent_horas') horas = JSON.parse(c.valor) || {}; if (c.clave === 'rent_valor_hora') valorHora = Number(c.valor) || 0; } catch(e) {}
+      try { if (c.clave === 'rent_horas') horas = JSON.parse(c.valor) || {}; if (c.clave === 'rent_valor_hora') valorHora = Number(c.valor) || 0; if (c.clave === 'rent_pct_empresa') pctEmpresa = Math.min(100, Math.max(0, Number(c.valor))); if (isNaN(pctEmpresa)) pctEmpresa = 50; } catch(e) {}
     });
     var mult = {mensual:1, bimestral:1/2, trimestral:1/3, semestral:1/6, anual:1/12};
     var costoInfra = 0, costoIA = 0;
@@ -720,6 +720,8 @@ function vRentabilidad() {
       return {s:s, activo:s.activo !== false, fee:fee, cobImpl:cobImpl, cobFee:cobFee, pend:pend, costo:(s.activo !== false ? costoPorSis : 0), clientes:asigs.length};
     });
     // Acumulado desde que arrancó cada sistema: costos realmente pagados, mes a mes, repartidos entre los sistemas que ya existían ese mes
+    var pEmp = pctEmpresa / 100, empresaMes = 0, empresaAcum = 0;
+    function esMobixRent(f) { return /mobix/i.test(f.s.nombre) && f.activo; }
     function mesDe(x) { return String(x).slice(0,7); }
     var costoMes = {};
     pagosGasto.forEach(function(p) {
@@ -738,11 +740,11 @@ function vRentabilidad() {
     });
     var vivosIni = filas.filter(function(f){ return f.activo || (f.cobImpl + f.cobFee) > 0; });
     var costoAcum = {}; filas.forEach(function(f){ costoAcum[f.s.id] = 0; });
-    var totCostoAcum = 0;
+    var totCostoAcum = 0, empresaPorMes = {};
     Object.keys(costoMes).sort().forEach(function(m) {
       var existentes = vivosIni.filter(function(f){ return f.inicio <= m && m <= f.fin; });
       if (!existentes.length) return;
-      existentes.forEach(function(f){ var x = costoMes[m] / existentes.length; costoAcum[f.s.id] += x; (f.costoPorMes = f.costoPorMes || {})[m] = x; });
+      existentes.forEach(function(f){ var x = costoMes[m] / existentes.length; if (esMobixRent(f)) { var em = x * pEmp; empresaAcum += em; empresaPorMes[m] = (empresaPorMes[m] || 0) + em; x = x - em; } costoAcum[f.s.id] += x; (f.costoPorMes = f.costoPorMes || {})[m] = x; });
       totCostoAcum += costoMes[m];
     });
     filas.forEach(function(f){ f.costoAcum = costoAcum[f.s.id] || 0; });
@@ -788,6 +790,8 @@ function vRentabilidad() {
         var c = el('button', {class:'btn'}, 'Cerrar'); c.onclick = closeM; foot.appendChild(c);
       }));
     }
+    // MobixERP comparte base con el panel de la empresa: una parte de su costo es de la empresa (estructura), no del sistema
+    filas.forEach(function(f) { if (esMobixRent(f)) { empresaMes = f.costo * pEmp; f.costo = f.costo * (1 - pEmp); } });
     var vivos = filas.filter(function(f){ return f.activo; });
     var inactivos = filas.filter(function(f){ return !f.activo && (f.cobImpl + f.cobFee) > 0; });
     var totFee = vivos.reduce(function(t, f){ return t + f.fee; }, 0), totCosto = costoInfra + costoIA;
@@ -827,8 +831,15 @@ function vRentabilidad() {
     vh.appendChild(el('span', {style:'font-size:13px;font-weight:500'}, 'Valor de tu hora ($)'));
     var inVH = el('input', {type:'number', min:'0', value:String(valorHora||''), placeholder:'0', style:'width:120px;padding:7px 10px;border:1px solid #CBD5E1;border-radius:8px;font:inherit'});
     vh.appendChild(inVH);
+    var vp = el('div', {class:'card', style:'padding:12px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap'});
+    vp.appendChild(el('span', {style:'font-size:13px;font-weight:500'}, '% de MobixERP que es de la empresa'));
+    var inPE = el('input', {type:'number', min:'0', max:'100', value:String(pctEmpresa), style:'width:80px;padding:7px 10px;border:1px solid #CBD5E1;border-radius:8px;font:inherit'});
+    vp.appendChild(inPE);
+    vp.appendChild(el('span', {style:'font-size:12px;color:#94a3b8'}, 'Mobix comparte base con el panel. Esa parte del costo va a la línea "Empresa" y no se le resta al sistema.'));
+    inPE.onchange = function() { var v = Math.min(100, Math.max(0, Number(inPE.value) || 0)); guardarCfg('rent_pct_empresa', String(v)).then(function(){ vRentabilidad(); }); };
     vh.appendChild(el('span', {style:'font-size:12px;color:#94a3b8'}, 'Con esto y las horas por mes de cada sistema se calcula el resultado contando tu tiempo.'));
     wrap.appendChild(vh);
+    wrap.appendChild(vp);
 
     function guardarCfg(clave, valor) {
       return sbFetch('panel_config?on_conflict=clave', {method:'POST', body:{clave:clave, valor:valor}, prefer:'resolution=merge-duplicates,return=minimal'})
@@ -887,6 +898,16 @@ function vRentabilidad() {
       card.appendChild(tiempo);
       wrap.appendChild(card);
     });
+
+    if (empresaMes > 0 || empresaAcum > 0) {
+      var ce = el('div', {class:'card', style:'padding:14px 16px;border-left:3px solid #94A3B8'});
+      var te = el('div', {style:'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap'});
+      te.appendChild(el('span', {style:'font-weight:600;font-size:15px'}, 'Empresa (panel y gestión)'));
+      te.appendChild(el('span', {style:'font-weight:700;font-size:16px;color:#E5584F'}, '-' + fmt(Math.round(empresaMes)) + ' /mes'));
+      ce.appendChild(te);
+      ce.appendChild(el('div', {style:'font-size:12px;color:#64748B;margin-top:8px;line-height:1.5'}, 'Es la parte de MobixERP que en realidad es de la empresa, porque comparte base con el panel (' + pctEmpresa + '% de lo que le tocaba). No se le asigna a ningún cliente: la pagan las ganancias de todos los sistemas. Desde que empezó: ' + fmt(Math.round(empresaAcum)) + '.'));
+      wrap.appendChild(ce);
+    }
 
     inactivos.forEach(function(f) {
       var c = el('div', {class:'card', style:'padding:12px 16px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;cursor:pointer', title:'Doble click para ver mes a mes'});
