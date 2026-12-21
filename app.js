@@ -316,7 +316,7 @@ function go(v) {
   document.querySelectorAll('.nb').forEach(function(b){ b.classList.remove('on'); });
   var nb = ge('nb-'+v); if (nb) nb.classList.add('on');
   loading();
-  ({dash:vDash, sistemas:vSistemas, clientes:vClientes, contactos:vContactos, boveda:vBoveda, cobros:vCobros, alertas:vAlertas, salud:vSalud, gastos:vFinanzas, partners:vPartners})[v]();
+  ({dash:vDash, sistemas:vSistemas, clientes:vClientes, contactos:vContactos, rentab:vRentabilidad, boveda:vBoveda, cobros:vCobros, alertas:vAlertas, salud:vSalud, gastos:vFinanzas, partners:vPartners})[v]();
   contactosBadge();
 }
 
@@ -674,6 +674,146 @@ function bvPintarLista(box) {
     };
     [b1, b2, b3, b4, b5].forEach(function(b) { ac.appendChild(b); });
     t.appendChild(ac); c.appendChild(t); box.appendChild(c);
+  });
+}
+
+// ── RENTABILIDAD POR SISTEMA ───────────────────────────────────
+// Fee mensual de clientes reales vs costo mensual (gastos activos repartidos en partes iguales entre los sistemas activos).
+// Horas por sistema y valor de la hora se guardan en panel_config (rent_horas, rent_valor_hora).
+function vRentabilidad() {
+  loading();
+  Promise.all([
+    cargar(),
+    sbFetch('panel_gastos?select=*&activo=eq.true').catch(function(){ return []; }),
+    qpDolarOficial().catch(function(){ return null; }),
+    sbFetch('panel_config?select=clave,valor&clave=in.(rent_horas,rent_valor_hora)').catch(function(){ return []; })
+  ]).then(function(r) {
+    var D = r[0], gastos = r[1] || [], dol = r[2], cfgRows = r[3] || [];
+    var tc = dol && dol.venta ? Number(dol.venta) : 0;
+    var horas = {}, valorHora = 0;
+    cfgRows.forEach(function(c) {
+      try { if (c.clave === 'rent_horas') horas = JSON.parse(c.valor) || {}; if (c.clave === 'rent_valor_hora') valorHora = Number(c.valor) || 0; } catch(e) {}
+    });
+    var mult = {mensual:1, bimestral:1/2, trimestral:1/3, semestral:1/6, anual:1/12};
+    var costoInfra = 0, costoIA = 0;
+    gastos.forEach(function(g) {
+      var f = mult[String(g.frecuencia||'mensual').toLowerCase()]; if (!f) return;
+      var m = Number(g.monto||0) * f;
+      var ars = String(g.moneda||'ARS').toUpperCase() === 'USD' ? m * (tc || Number(g.tipo_cambio||0) || 0) : m;
+      if (String(g.categoria||'').toLowerCase() === 'ia') costoIA += ars; else costoInfra += ars;
+    });
+    var activos = D.sis.filter(function(s){ return s.activo !== false; });
+    var n = activos.length || 1;
+    var infraPorSis = costoInfra / n, iaPorSis = costoIA / n, costoPorSis = infraPorSis + iaPorSis;
+    function realCli(a) { return a._cli && !(a._cli.es_demo || a._cli.eliminado || a._cli.pausado); }
+    var filas = D.sis.map(function(s) {
+      var asigs = D.asigs.filter(function(a){ return a.sistema_id === s.id && realCli(a); });
+      var fee = asigs.filter(function(a){ return a.activo !== false; }).reduce(function(t, a){ return t + Number(a.fee_mensual||0); }, 0);
+      var cobImpl = 0, cobFee = 0, pend = 0;
+      D.cobs.forEach(function(c) {
+        var a = c._asig || {}; if (a.sistema_id !== s.id || !realCli(a)) return;
+        var pagado = c.estado === 'pagado' ? Number(c.monto||0) : (c.estado === 'parcial' ? (c._pagos||[]).reduce(function(t, p){ return t + Number(p.monto||0); }, 0) : 0);
+        if (c.tipo_cobro === 'implementacion') cobImpl += pagado; else cobFee += pagado;
+        if (c.estado === 'pendiente' || c.estado === 'parcial' || c.estado === 'vencido') pend += Number(c.monto||0) - (c.estado === 'parcial' ? pagado : 0);
+      });
+      return {s:s, activo:s.activo !== false, fee:fee, cobImpl:cobImpl, cobFee:cobFee, pend:pend, costo:(s.activo !== false ? costoPorSis : 0), clientes:asigs.length};
+    });
+    var vivos = filas.filter(function(f){ return f.activo; });
+    var inactivos = filas.filter(function(f){ return !f.activo && (f.cobImpl + f.cobFee) > 0; });
+    var totFee = vivos.reduce(function(t, f){ return t + f.fee; }, 0), totCosto = costoInfra + costoIA;
+    var maxBar = Math.max.apply(null, vivos.map(function(f){ return Math.max(f.fee, f.costo); }).concat([1]));
+
+    var wrap = el('div', {});
+    var sh = el('div', {class:'sh'});
+    sh.appendChild(el('span', {class:'st'}, 'Rentabilidad por sistema'));
+    var bR = el('button', {class:'btn'}, 'Actualizar'); bR.onclick = function(){ vRentabilidad(); };
+    sh.appendChild(bR); wrap.appendChild(sh);
+
+    function dinero(v) { return (v < 0 ? '-' : '') + fmt(Math.abs(Math.round(v))); }
+    var resumen = el('div', {style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px'});
+    [['Fee que entra por mes', fmt(totFee), '#3D8A32'], ['Costo por mes', fmt(Math.round(totCosto)), '#E5584F'], ['Resultado por mes', dinero(totFee - totCosto), (totFee - totCosto) >= 0 ? '#3D8A32' : '#E5584F']].forEach(function(k) {
+      var c = el('div', {class:'card', style:'padding:12px 14px;margin:0;text-align:center'});
+      c.appendChild(el('div', {style:'font-size:20px;font-weight:700;color:'+k[2]}, k[1]));
+      c.appendChild(el('div', {style:'font-size:11px;color:#94a3b8;margin-top:2px;text-transform:uppercase;letter-spacing:.04em'}, k[0]));
+      resumen.appendChild(c);
+    });
+    wrap.appendChild(resumen);
+
+    var nota = el('div', {style:'font-size:12px;color:#64748B;margin-bottom:14px;line-height:1.5'});
+    nota.appendChild(document.createTextNode('El costo (infraestructura ' + fmt(Math.round(costoInfra)) + ' + IA ' + fmt(Math.round(costoIA)) + ') se reparte en partes iguales entre los ' + activos.length + ' sistemas activos' + (tc ? ', con el dólar oficial a ' + fmt(tc) : ', con el dólar guardado en cada gasto') + '. Solo cuentan clientes reales (sin demos ni eliminados).'));
+    wrap.appendChild(nota);
+
+    var vh = el('div', {class:'card', style:'padding:12px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap'});
+    vh.appendChild(el('span', {style:'font-size:13px;font-weight:500'}, 'Valor de tu hora ($)'));
+    var inVH = el('input', {type:'number', min:'0', value:String(valorHora||''), placeholder:'0', style:'width:120px;padding:7px 10px;border:1px solid #CBD5E1;border-radius:8px;font:inherit'});
+    vh.appendChild(inVH);
+    vh.appendChild(el('span', {style:'font-size:12px;color:#94a3b8'}, 'Con esto y las horas por mes de cada sistema se calcula el resultado contando tu tiempo.'));
+    wrap.appendChild(vh);
+
+    function guardarCfg(clave, valor) {
+      return sbFetch('panel_config?on_conflict=clave', {method:'POST', body:{clave:clave, valor:valor}, prefer:'resolution=merge-duplicates,return=minimal'})
+        .then(function(){ toastContactos('Guardado'); }).catch(function(e){ toastContactos('No se pudo guardar: ' + e.message); });
+    }
+    var tarjetas = [];
+    function repintarTiempo() { tarjetas.forEach(function(t){ t(); }); }
+    inVH.onchange = function() { valorHora = Math.max(0, Number(inVH.value) || 0); guardarCfg('rent_valor_hora', String(valorHora)).then(repintarTiempo); repintarTiempo(); };
+
+    vivos.sort(function(x, y){ return (y.fee - y.costo) - (x.fee - x.costo); }).forEach(function(f) {
+      var res = f.fee - f.costo;
+      var card = el('div', {class:'card', style:'padding:14px 16px'});
+      var top = el('div', {style:'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap'});
+      var izq = el('div', {style:'display:flex;align-items:center;gap:8px'});
+      izq.appendChild(getSisIconEl(f.s.nombre, 20));
+      izq.appendChild(el('span', {style:'font-weight:600;font-size:15px'}, f.s.nombre));
+      izq.appendChild(el('span', {style:'font-size:12px;color:#94a3b8'}, f.clientes + ' cliente' + (f.clientes === 1 ? '' : 's')));
+      top.appendChild(izq);
+      top.appendChild(el('span', {style:'font-weight:700;font-size:16px;color:'+(res >= 0 ? '#3D8A32' : '#E5584F')}, dinero(res) + ' /mes'));
+      card.appendChild(top);
+
+      function barra(rotulo, val, color) {
+        var row = el('div', {style:'display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px'});
+        row.appendChild(el('span', {style:'width:64px;color:#64748B'}, rotulo));
+        var caja = el('div', {style:'flex:1;background:#F1F5F9;border-radius:6px;height:12px;overflow:hidden'});
+        caja.appendChild(el('div', {style:'height:100%;border-radius:6px;background:'+color+';width:'+Math.max(val > 0 ? 2 : 0, Math.round(val / maxBar * 100))+'%'}));
+        row.appendChild(caja);
+        row.appendChild(el('span', {style:'width:84px;text-align:right;font-weight:500'}, fmt(Math.round(val))));
+        return row;
+      }
+      card.appendChild(barra('Fee', f.fee, '#5BBD4E'));
+      card.appendChild(barra('Costo', f.costo, '#E5584F'));
+      card.appendChild(el('div', {style:'font-size:12px;color:#64748B;margin-top:8px'}, 'Cobrado en total: ' + fmt(f.cobImpl + f.cobFee) + ' (implementación ' + fmt(f.cobImpl) + ' · fees ' + fmt(f.cobFee) + ')' + (f.pend > 0 ? ' · pendiente ' + fmt(f.pend) : '')));
+
+      var tiempo = el('div', {style:'display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:.5px solid #E2E8F0;font-size:12px;color:#475569'});
+      tiempo.appendChild(el('span', {}, 'Horas por mes'));
+      var inH = el('input', {type:'number', min:'0', step:'0.5', value:String(horas[f.s.id] || ''), placeholder:'0', style:'width:80px;padding:6px 9px;border:1px solid #CBD5E1;border-radius:8px;font:inherit'});
+      tiempo.appendChild(inH);
+      var out = el('span', {style:'font-weight:600'});
+      tiempo.appendChild(out);
+      function pintar() {
+        var h = Number(inH.value) || 0;
+        if (!valorHora || !h) { out.textContent = valorHora ? '' : '· cargá el valor de tu hora arriba'; out.style.color = '#94a3b8'; return; }
+        var rt = res - h * valorHora;
+        out.textContent = '· contando tu tiempo (' + fmt(Math.round(h * valorHora)) + '): ' + dinero(rt) + ' /mes'; out.style.color = rt >= 0 ? '#3D8A32' : '#E5584F';
+      }
+      tarjetas.push(pintar);
+      inH.onchange = function() { horas[f.s.id] = Math.max(0, Number(inH.value) || 0); pintar(); guardarCfg('rent_horas', JSON.stringify(horas)); };
+      pintar();
+      card.appendChild(tiempo);
+      wrap.appendChild(card);
+    });
+
+    inactivos.forEach(function(f) {
+      var c = el('div', {class:'card', style:'padding:12px 16px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center'});
+      var l = el('div', {style:'display:flex;align-items:center;gap:8px'});
+      l.appendChild(getSisIconEl(f.s.nombre, 18)); l.appendChild(el('span', {style:'font-weight:500'}, f.s.nombre));
+      l.appendChild(el('span', {style:'font-size:12px;color:#94a3b8'}, 'proyecto a medida · sin costo mensual'));
+      c.appendChild(l);
+      c.appendChild(el('span', {style:'font-size:13px'}, 'Cobrado en total: ' + fmt(f.cobImpl + f.cobFee)));
+      wrap.appendChild(c);
+    });
+    setApp(wrap);
+  }).catch(function(e) {
+    var c = el('div', {class:'card'}); c.appendChild(el('div', {class:'emp'}, 'No se pudo armar el informe: ' + e.message)); setApp(c);
   });
 }
 
