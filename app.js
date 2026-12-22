@@ -1476,7 +1476,9 @@ function vSistemas() {
         var saldoImplSis = totImplSis - pagImplSis;
         var feeSis = asigsSis.reduce(function(sum,a){ return sum + Number(a.fee_mensual||0); }, 0);
         kpiLine.appendChild(el('span', {}, 'Impl. '+fmt(totImplSis)));
-        var saldoChip = el('span', {style:'color:'+(saldoImplSis>0?'#A32D2D':'#3B6D11')+';font-weight:500'}, saldoImplSis>0?' (saldo '+fmt(saldoImplSis)+')':' ✓ saldada');
+        var saldoChip = totImplSis > 0
+          ? el('span', {style:'color:'+(saldoImplSis>0?'#A32D2D':'#3B6D11')+';font-weight:500'}, saldoImplSis>0?' (saldo '+fmt(saldoImplSis)+')':' ✓ saldada')
+          : el('span', {style:'color:#94a3b8;font-weight:500'}, asigsSis.length ? ' · sin precio cargado al cliente' : ' · sin clientes');
         kpiLine.appendChild(saldoChip);
         kpiLine.appendChild(el('span', {style:'color:#E2E8F0;font-size:10px'}, '·'));
         kpiLine.appendChild(el('span', {}, 'Fee total: '+fmt(feeSis)+'/mes'));
