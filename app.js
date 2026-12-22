@@ -3595,7 +3595,7 @@ function mFases(a, cn, sn, cb) {
           addBox.appendChild(btnAddC);
         }
       } else {
-        addBox.appendChild(fasesEstructura.length
+        addBox.appendChild((a._fasesEstructura||[]).length
           ? el('div', {style:'font-size:12px;color:#3D8A32'}, '✓ Todas las fases del sistema ya tienen precio asignado.')
           : el('div', {style:'font-size:12px;color:#854F0B'}, 'Este sistema todavía no tiene fases definidas. Creá la primera en Sistemas → botón violeta "⚙ Fases del sistema" y después volvé acá a ponerle el precio.'));
       }
