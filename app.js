@@ -9860,8 +9860,6 @@ function registrarPagoGastoPersonalUI(g, cb, cts) {
 
 
 // ── EL PIAMONTE — CONTROL DE FASES ───────────────────────────────────────────
-var PIAMONTE_URL = 'https://hjzhatercccblhgaukgx.supabase.co';
-var PIAMONTE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhqemhhdGVyY2NjYmxoZ2F1a2d4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA3NDQwMjMsImV4cCI6MjA5NjMyMDAyM30.XYoxEnhkvxIB0pAPAT6H3-mn70uxLzwNYqJQIjoKc3o';
 
 function mGestionFasesEstructura(s) {
   function refrescar() {
@@ -9925,14 +9923,24 @@ function mGestionFasesEstructura(s) {
   refrescar();
 }
 
+// La fase de El Piamonte se lee y se cambia por la edge function fases-piamonte (solo superadmin)
+function piamonteFase(fase) {
+  return fetch(SB_URL + '/functions/v1/fases-piamonte', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'apikey': SB_KEY, 'Authorization': 'Bearer ' + getAuthKey() },
+    body: JSON.stringify(fase ? { fase: fase } : {})
+  }).then(function(r) {
+    return r.json().catch(function(){ return {}; }).then(function(d) {
+      if (r.status === 401) throw new Error('Tu sesión venció. Salí y volvé a ingresar al panel.');
+      if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+      return Number(d.fase);
+    });
+  });
+}
+
 function mFasesElPiamonte() {
-  fetch(PIAMONTE_URL + '/rest/v1/config_sistema?select=fase_habilitada&id=eq.1', {
-    headers: { 'apikey': PIAMONTE_KEY, 'Authorization': 'Bearer ' + PIAMONTE_KEY }
-  }).then(function(r){ return r.json(); }).then(function(data) {
-    var faseActual = (data && data[0]) ? Number(data[0].fase_habilitada) : 1;
-    renderModalFases(faseActual);
-  }).catch(function(e) {
-    alert('Error al leer configuracion: ' + e.message);
+  piamonteFase().then(renderModalFases).catch(function(e) {
+    toastContactos('No se pudo leer la fase de El Piamonte: ' + e.message);
   });
 }
 
@@ -9991,23 +9999,21 @@ function renderModalFases(faseActual) {
         var btnU = el('button', {class:'btn btnp', style:'margin-top:10px;margin-left:24px'}, 'Desbloquear ' + f.label);
         (function(num, lbl) {
           btnU.onclick = function() {
-            if (!confirm('Confirmas desbloquear ' + lbl + ' para El Piamonte?\n\nEsto habilitara los modulos inmediatamente en el sistema del cliente.')) return;
-            btnU.textContent = 'Desbloqueando...'; btnU.disabled = true;
-            fetch(PIAMONTE_URL + '/rest/v1/config_sistema?id=eq.1', {
-              method: 'PATCH',
-              headers: {
-                'apikey': PIAMONTE_KEY, 'Authorization': 'Bearer ' + PIAMONTE_KEY,
-                'Content-Type': 'application/json', 'Prefer': 'return=minimal'
-              },
-              body: JSON.stringify({ fase_habilitada: num })
-            }).then(function(r) {
-              if (!r.ok) throw new Error('HTTP ' + r.status);
-              closeM();
-              alert(lbl + ' desbloqueada correctamente.\nEl cliente ya puede acceder a los nuevos modulos.');
-            }).catch(function(e) {
-              btnU.textContent = 'Desbloquear ' + lbl; btnU.disabled = false;
-              alert('Error: ' + e.message);
-            });
+            openM(makeModal('Desbloquear ' + lbl, function(body) {
+              body.appendChild(el('div', {style:'font-size:13px;line-height:1.5'}, 'Esto habilita los módulos de inmediato en el sistema de El Piamonte.'));
+            }, function(foot) {
+              foot.appendChild(cancelBtn());
+              var ok = el('button', {class:'btn btnp'}, 'Desbloquear');
+              ok.onclick = function() {
+                ok.textContent = 'Desbloqueando...'; ok.disabled = true;
+                piamonteFase(num).then(function(nueva) {
+                  closeM(); toastContactos(lbl + ' desbloqueada'); renderModalFases(nueva);
+                }).catch(function(e) {
+                  closeM(); toastContactos('No se pudo desbloquear: ' + e.message);
+                });
+              };
+              foot.appendChild(ok);
+            }));
           };
         })(f.num, f.label);
         card.appendChild(btnU);
