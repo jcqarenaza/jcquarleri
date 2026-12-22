@@ -786,13 +786,15 @@ function vRentabilidad() {
         tr2.appendChild(el('td', {style:'text-align:right;padding:8px 4px;font-weight:700;color:'+(rt >= 0 ? '#3D8A32' : '#E5584F')}, dinero(rt)));
         tb.appendChild(tr2);
         body.appendChild(tb);
-        body.appendChild(el('div', {style:'font-size:11px;color:#94a3b8;margin-top:10px;line-height:1.5'}, 'Los cobros se ubican en el mes en que se pagaron. El costo es la parte que le toca del gasto realmente pagado ese mes. Fee actual: ' + fmt(f.fee) + ' /mes.'));
+        body.appendChild(el('div', {style:'font-size:11px;color:#94a3b8;margin-top:10px;line-height:1.5'}, 'Los cobros se ubican en el mes en que se pagaron. El costo es la parte que le toca del gasto realmente pagado ese mes. Fee acordado: ' + fmt(f.acordado || 0) + ' /mes.'));
       }, function(foot) {
         var c = el('button', {class:'btn'}, 'Cerrar'); c.onclick = closeM; foot.appendChild(c);
       }));
     }
     // MobixERP comparte base con el panel de la empresa: una parte de su costo es de la empresa (estructura), no del sistema
     filas.forEach(function(f) { if (esMobixRent(f)) { empresaMes = f.costo * pEmp; f.costo = f.costo * (1 - pEmp); } });
+    // Un fee acordado recién cuenta cuando ese sistema ya cobró al menos un fee: antes es plata que no entró
+    filas.forEach(function(f){ f.acordado = f.fee; if (!(f.cobFee > 0)) f.fee = 0; });
     var vivos = filas.filter(function(f){ return f.activo; });
     var inactivos = filas.filter(function(f){ return !f.activo && (f.cobImpl + f.cobFee) > 0; });
     var totFee = vivos.reduce(function(t, f){ return t + f.fee; }, 0), totCosto = costoInfra + costoIA;
@@ -806,7 +808,7 @@ function vRentabilidad() {
 
     function dinero(v) { return (v < 0 ? '-' : '') + fmt(Math.abs(Math.round(v))); }
     var resumen = el('div', {style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px'});
-    [['Fee que entra por mes', fmt(totFee), '#3D8A32'], ['Costo por mes', fmt(Math.round(totCosto)), '#E5584F'], ['Resultado por mes', dinero(totFee - totCosto), (totFee - totCosto) >= 0 ? '#3D8A32' : '#E5584F']].forEach(function(k) {
+    [['Fee que ya se cobra por mes', fmt(totFee), '#3D8A32'], ['Costo por mes', fmt(Math.round(totCosto)), '#E5584F'], ['Resultado por mes', dinero(totFee - totCosto), (totFee - totCosto) >= 0 ? '#3D8A32' : '#E5584F']].forEach(function(k) {
       var c = el('div', {class:'card', style:'padding:12px 14px;margin:0;text-align:center'});
       c.appendChild(el('div', {style:'font-size:20px;font-weight:700;color:'+k[2]}, k[1]));
       c.appendChild(el('div', {style:'font-size:11px;color:#94a3b8;margin-top:2px;text-transform:uppercase;letter-spacing:.04em'}, k[0]));
@@ -897,6 +899,7 @@ function vRentabilidad() {
       }
       card.appendChild(barra('Fee', f.fee, '#5BBD4E'));
       card.appendChild(barra('Costo', f.costo, '#E5584F'));
+      if (f.acordado > 0 && !(f.cobFee > 0)) card.appendChild(el('div', {style:'font-size:12px;color:#94a3b8;margin-top:6px'}, 'Acordado ' + fmt(f.acordado) + ' /mes, todavía sin cobrar: no cuenta en el resultado.'));
       var pf = per(f), cobTot = pf.cob, resTot = pf.cob - pf.cos;
       var tot = el('div', {style:'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding:8px 10px;background:#F8FAFC;border-radius:8px;font-size:12px;color:#475569'});
       tot.appendChild(el('span', {}, (rentAnio === 'todo' ? 'Desde ' + ymEtiqRent(f.inicio) : 'En ' + rentAnio) + ' (doble click: mes a mes) · cobrado ' + fmt(Math.round(cobTot)) + ' − costos ' + fmt(Math.round(pf.cos))));
