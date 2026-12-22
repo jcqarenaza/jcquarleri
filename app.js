@@ -1789,8 +1789,8 @@ function vSistemas() {
             footer.appendChild(btnPiam);
           }
         }
-        // Botón fases estructurales para todos los sistemas que las tengan
-        if ((_D && _D.fasesEstructura || []).some(function(f){ return f.sistema_id === s.id; })) {
+        // Botón de fases del sistema: en todos, para poder crear la primera fase en un sistema nuevo
+        if (true) {
           var btnFE = el('button', {class:'btn btnsm', style:'background:#6366F1;border-color:#6366F1;color:#fff'}, '⚙ Fases del sistema');
           (function(ss){ btnFE.onclick = function(){ mGestionFasesEstructura(ss); }; })(s);
           footer.appendChild(btnFE);
@@ -3595,7 +3595,9 @@ function mFases(a, cn, sn, cb) {
           addBox.appendChild(btnAddC);
         }
       } else {
-        addBox.appendChild(el('div', {style:'font-size:12px;color:#3D8A32'}, '✓ Todas las fases del sistema ya tienen precio asignado.'));
+        addBox.appendChild(fasesEstructura.length
+          ? el('div', {style:'font-size:12px;color:#3D8A32'}, '✓ Todas las fases del sistema ya tienen precio asignado.')
+          : el('div', {style:'font-size:12px;color:#854F0B'}, 'Este sistema todavía no tiene fases definidas. Creá la primera en Sistemas → botón violeta "⚙ Fases del sistema" y después volvé acá a ponerle el precio.'));
       }
       body.appendChild(addBox);
     }, function(foot) {
