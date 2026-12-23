@@ -5213,6 +5213,9 @@ function vFinanzas() {
             }));
           }
         }
+        // Horas de Daiana del mes nuevo, según el horario guardado
+        var vDai = versionDai(id);
+        if (vDai) inserts.push(dbIns('panel_pf_daiana', {mes_id:id, horas:calcHorasDai(vDai.franjas, y, m, []).total, precio_hora:vDai.precio||null}).catch(function(e){ toastContactos('No se pudieron guardar las horas de Daiana: '+e.message); }));
         return Promise.all(inserts);
       }).then(function(){ mesSeleccionadoPF = id; _finUIState.mesSeleccionadoPF = id; vFinanzas(); });
     }
@@ -5240,6 +5243,30 @@ function vFinanzas() {
         totalConceptos:totalConceptos,
         esAguinaldo:esAguinaldo, aguinaldo:aguinaldo, bono:bono, totalBruto:totalBruto, juanSueldo:juanSueldo, juanDS:juanDS};
     }
+
+    // ── Horario de Daiana por franjas: se guarda una vez y cada mes calcula sus horas ──
+    var horarioDai = (function(){ var r = (config||[]).find(function(c){ return c.clave==='pf_horario_daiana'; }); var v = null; try { v = r ? JSON.parse(r.valor) : null; } catch(e) {} v = v || {}; v.versiones = v.versiones || []; v.faltas = v.faltas || {}; return v; })();
+    function ordenMesDai(id) { var p = String(id).split('-'); return Number(p[0])*12 + Number(p[1]); }
+    function versionDai(mesId) {
+      var mejor = null;
+      horarioDai.versiones.forEach(function(v){ if (ordenMesDai(v.desde) <= ordenMesDai(mesId) && (!mejor || ordenMesDai(v.desde) > ordenMesDai(mejor.desde))) mejor = v; });
+      return mejor;
+    }
+    function horasFranjaDai(f) {
+      function min(x){ var p = String(x||'').split(':'); return p.length === 2 ? Number(p[0])*60 + Number(p[1]) : NaN; }
+      var h = (min(f.a) - min(f.de)) / 60; return h > 0 ? h : 0;
+    }
+    function calcHorasDai(franjas, year, month, faltas) {
+      var total = 0, dias = new Date(year, month, 0).getDate();
+      var porFranja = franjas.map(function(){ return {dias:0, horas:0}; });
+      for (var dia = 1; dia <= dias; dia++) {
+        if (faltas.indexOf(dia) >= 0) continue;
+        var ds = new Date(year, month-1, dia).getDay();
+        franjas.forEach(function(f, i){ if (f.dias.indexOf(ds) >= 0) { var h = horasFranjaDai(f); if (h) { porFranja[i].dias++; porFranja[i].horas += h; total += h; } } });
+      }
+      return {total:total, porFranja:porFranja};
+    }
+    function hsDai(n) { return String(Math.round(n*100)/100).replace('.', ',') + ' h'; }
 
     function getDaianaSueldoPF(d) {
       if (!d) return 0;
@@ -5934,60 +5961,108 @@ function vFinanzas() {
 
       // Card Daiana
       var d = daianaPF.find(function(x){ return x.mes_id===m.id; }) || {};
-      var sueldoDai = getDaianaSueldoPF(d);
-      var dCard = el('div',{class:'card',style:'padding:14px 16px;margin-bottom:14px'});
-      // Valor guardado: horas × precio; si no hay, el monto del gasto "Daiana Soledad" del mes
       var gDaiMes = gMes.find(function(g){ return g.concepto==='Daiana Soledad'; });
-      var sueldoMostrar = sueldoDai > 0 ? sueldoDai : (gDaiMes ? Number(gDaiMes.monto||0) : 0);
+      var vDai = versionDai(m.id);
+      var faltasDai = (horarioDai.faltas[m.id] || []).slice();
+      var horasMesDai = vDai ? calcHorasDai(vDai.franjas, m.year, m.month, faltasDai).total : Number(d.horas||0);
+      var precioMesDai = vDai ? Number(vDai.precio||0) : Number(d.precio_hora||0);
+      // En la fila se muestra el gasto cargado; si no hay gasto, horas × precio
+      var sueldoMostrar = gDaiMes ? Number(gDaiMes.monto||0) : (horasMesDai*precioMesDai || getDaianaSueldoPF(d));
       var dAbierta = !!_finUIState.daianaAbierta;
+      var dCard = el('div',{class:'card',style:'padding:14px 16px;margin-bottom:14px'});
       var dBody = dCard;   // la planilla es la propia card: se muestra al tocar la fila "Daiana Soledad"
       dCard.style.display = dAbierta ? '' : 'none';
-      dCard.appendChild(el('div',{style:'font-size:11px;color:#64748B;margin-bottom:8px;text-transform:uppercase;letter-spacing:.04em'},'Sueldo Daiana — horas × precio/hora'));
-      var dRow = el('div',{class:'r2'});
-      var horasInp = mkInput('dpf-horas','number',d.horas||'');
-      var precioInp = mkInput('dpf-precio','number',d.precio_hora||'');
-      var dSueldoPreview = el('div',{style:'font-size:13px;margin-top:6px'});
-      function pintarSueldoDaiPreview() {
-        var h = Number(horasInp.value)||0, p = Number(precioInp.value)||0;
-        var s = (h&&p) ? h*p : (d.sueldo_hist||0);
-        dSueldoPreview.innerHTML = '';
-        dSueldoPreview.appendChild(document.createTextNode('Sueldo calculado: '));
-        dSueldoPreview.appendChild(el('b',{},fmt(s)));
-        return s;
-      }
-      horasInp.oninput = pintarSueldoDaiPreview; precioInp.oninput = pintarSueldoDaiPreview;
-      dRow.appendChild(mkFg('Horas', horasInp)); dRow.appendChild(mkFg('Precio/hora ($)', precioInp));
-      dBody.appendChild(dRow);
-      pintarSueldoDaiPreview();
-      dBody.appendChild(dSueldoPreview);
-      var btnGuardarDai = el('button',{class:'btn btnsm',style:'margin-top:8px'},'Guardar horas/precio');
-      btnGuardarDai.onclick = function() {
-        var body = {horas:Number(horasInp.value)||null, precio_hora:Number(precioInp.value)||null};
-        var p = d.mes_id ? dbUpd('panel_pf_daiana', d.mes_id, body) : dbIns('panel_pf_daiana', Object.assign({mes_id:m.id}, body));
-        p.then(function(){
-          Object.assign(d, body, {mes_id:m.id});
-          if (!daianaPF.includes(d)) daianaPF.push(d);
-          // Si ya está cargado el gasto "Daiana Soledad" del mes y todavía no se pagó, se actualiza con el sueldo nuevo
-          var gDai = gMes.find(function(g){ return g.concepto==='Daiana Soledad'; });
-          var nuevoSueldo = getDaianaSueldoPF(d);
-          if (gDai && !gDai.pagado && nuevoSueldo > 0 && Number(gDai.monto) !== nuevoSueldo) {
-            return dbUpd('panel_pf_gastos', gDai.id, {monto:nuevoSueldo}).then(function(){ gDai.monto = nuevoSueldo; renderAll(); });
-          }
-          renderAll();
+      dCard.appendChild(el('div',{style:'font-size:11px;color:#64748B;margin-bottom:8px;text-transform:uppercase;letter-spacing:.04em'},'Horario de Daiana — '+ymEtiqPF(m.year+'-'+String(m.month).padStart(2,'0'))));
+
+      var NOMBRES_DIA = [[1,'Lu'],[2,'Ma'],[3,'Mi'],[4,'Ju'],[5,'Vi'],[6,'Sa'],[0,'Do']];
+      var franjasEdit = vDai ? JSON.parse(JSON.stringify(vDai.franjas)) : [
+        {dias:[1,2,3,4,5], de:'12:30', a:'13:00'},
+        {dias:[1,2,4,5], de:'15:30', a:'19:30'}
+      ];
+      var cajaFranjas = el('div',{});
+      var precioInp = mkInput('dpf-precio','number', precioMesDai || (vDai ? '' : 8000));
+      var faltasInp = mkInput('dpf-faltas','text', faltasDai.join(', '), 'ej: 1, 15');
+      var resumenDai = el('div',{style:'margin-top:10px;padding:10px 12px;background:#F8FAFC;border-radius:8px;font-size:13px;line-height:1.7'});
+      function faltasEscritas() { return String(faltasInp.value||'').split(/[^0-9]+/).map(Number).filter(function(n){ return n >= 1 && n <= 31; }); }
+      function pintarResumenDai() {
+        var r = calcHorasDai(franjasEdit, m.year, m.month, faltasEscritas()), precio = Number(precioInp.value)||0;
+        resumenDai.innerHTML = '';
+        franjasEdit.forEach(function(f, i) {
+          resumenDai.appendChild(el('div',{style:'color:#64748B'}, f.de+' a '+f.a+': '+r.porFranja[i].dias+' días = '+hsDai(r.porFranja[i].horas)));
         });
+        resumenDai.appendChild(el('div',{style:'font-weight:700'}, 'Total del mes: '+hsDai(r.total)+(precio ? ' = '+fmt(Math.round(r.total*precio))+'  ·  mitad '+fmt(Math.round(r.total*precio/2)) : '')));
+        return r;
+      }
+      function pintarFranjas() {
+        cajaFranjas.innerHTML = '';
+        franjasEdit.forEach(function(f, idx) {
+          var fila = el('div',{style:'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px'});
+          NOMBRES_DIA.forEach(function(nd) {
+            var on = f.dias.indexOf(nd[0]) >= 0;
+            var b = el('button',{class:'btn btnsm'+(on?' btnp':''), style:'min-width:38px;padding:4px 6px'}, nd[1]);
+            b.onclick = function(){ var k = f.dias.indexOf(nd[0]); if (k >= 0) f.dias.splice(k,1); else f.dias.push(nd[0]); pintarFranjas(); };
+            fila.appendChild(b);
+          });
+          ['de','a'].forEach(function(campo) {
+            fila.appendChild(el('span',{style:'font-size:12px;color:#64748B'}, campo === 'de' ? 'de' : 'a'));
+            var inp = el('input',{type:'time', value:f[campo], style:'padding:5px 8px;border:1px solid #CBD5E1;border-radius:8px;font:inherit'});
+            inp.onchange = function(){ f[campo] = inp.value; pintarResumenDai(); };
+            fila.appendChild(inp);
+          });
+          var x = el('button',{class:'btn btnsm', title:'Quitar franja'}, 'X');
+          x.onclick = function(){ franjasEdit.splice(idx,1); pintarFranjas(); };
+          fila.appendChild(x);
+          cajaFranjas.appendChild(fila);
+        });
+        pintarResumenDai();
+      }
+      dBody.appendChild(cajaFranjas);
+      var btnFranja = el('button',{class:'btn btnsm', style:'margin-bottom:10px'}, '+ Franja');
+      btnFranja.onclick = function(){ franjasEdit.push({dias:[], de:'09:00', a:'10:00'}); pintarFranjas(); };
+      dBody.appendChild(btnFranja);
+      var dRow = el('div',{class:'r2'});
+      dRow.appendChild(mkFg('Precio/hora ($)', precioInp)); dRow.appendChild(mkFg('Días que no viene este mes', faltasInp));
+      dBody.appendChild(dRow);
+      precioInp.oninput = pintarResumenDai; faltasInp.oninput = pintarResumenDai;
+      pintarFranjas();
+      dBody.appendChild(resumenDai);
+
+      // Guarda el horario (vale desde este mes en adelante) y las horas de este mes. No toca el gasto.
+      function guardarHorarioDai() {
+        var precio = Number(precioInp.value)||0, faltas = faltasEscritas(), r = pintarResumenDai();
+        horarioDai.versiones = horarioDai.versiones.filter(function(v){ return v.desde !== m.id; });
+        horarioDai.versiones.push({desde:m.id, precio:precio, franjas:JSON.parse(JSON.stringify(franjasEdit))});
+        horarioDai.faltas[m.id] = faltas;
+        var fila = {horas:r.total, precio_hora:precio||null};
+        var valor = JSON.stringify(horarioDai);
+        return sbFetch('panel_config?on_conflict=clave', {method:'POST', body:{clave:'pf_horario_daiana', valor:valor}, prefer:'resolution=merge-duplicates,return=minimal'})
+          .then(function(){ return d.mes_id ? dbUpdCol('panel_pf_daiana', 'mes_id', m.id, fila) : dbIns('panel_pf_daiana', Object.assign({mes_id:m.id}, fila)); })
+          .then(function(){
+            var c = (config||[]).find(function(x){ return x.clave==='pf_horario_daiana'; });
+            if (c) c.valor = valor; else config.push({clave:'pf_horario_daiana', valor:valor});
+            Object.assign(d, fila, {mes_id:m.id});
+            if (!daianaPF.includes(d)) daianaPF.push(d);
+          });
+      }
+      var btnGuardarDai = el('button',{class:'btn btnp btnsm',style:'margin-top:8px'},'Guardar horario');
+      btnGuardarDai.onclick = function() {
+        guardarHorarioDai().then(function(){ toastContactos('Horario guardado'); renderAll(); })
+          .catch(function(e){ toastContactos('No se pudo guardar: '+e.message); });
       };
       dBody.appendChild(btnGuardarDai);
-      var btnApply = el('button',{class:'btn btns',style:'margin-top:8px;margin-left:6px'},'Aplicar como gasto del mes');
+      var btnApply = el('button',{class:'btn btnsm',style:'margin-top:8px;margin-left:6px'},'Aplicar como gasto del mes');
       btnApply.onclick = function() {
-        var sueldoActual = pintarSueldoDaiPreview();
+        var monto = Math.round(pintarResumenDai().total * (Number(precioInp.value)||0));
+        if (!(monto > 0)) { toastContactos('Cargá el horario y el precio por hora'); return; }
         var existente = gMes.find(function(g){ return g.concepto==='Daiana Soledad'; });
-        var body = {mes_id:m.id, concepto:'Daiana Soledad', monto:sueldoActual, categoria:'Pedrito', tipo:'fijos', fecha:m.year+'-'+String(m.month).padStart(2,'0')+'-01', pagado:false};
-        var p = existente ? dbUpd('panel_pf_gastos', existente.id, body) : dbIns('panel_pf_gastos', body);
-        p.then(function(r){
-          if (existente) Object.assign(existente, body);
-          else gastosPF.push((r&&r[0])||Object.assign({id:'tmp-'+Date.now()}, body));
-          renderAll();
-        });
+        if (existente && existente.pagado) { toastContactos('El gasto de este mes ya está pagado: no se cambia'); return; }
+        var body = existente ? {monto:monto} : {mes_id:m.id, concepto:'Daiana Soledad', monto:monto, categoria:'Pedrito', tipo:'fijos', fecha:m.year+'-'+String(m.month).padStart(2,'0')+'-01', pagado:false};
+        guardarHorarioDai().then(function(){ return existente ? dbUpd('panel_pf_gastos', existente.id, body) : dbIns('panel_pf_gastos', body); })
+          .then(function(r){
+            if (existente) Object.assign(existente, body);
+            else gastosPF.push((r&&r[0])||Object.assign({id:'tmp-'+Date.now()}, body));
+            renderAll();
+          }).catch(function(e){ toastContactos('No se pudo aplicar: '+e.message); });
       };
       dBody.appendChild(btnApply);
       // La card del sueldo de Daiana ya no va arriba: se muestra dentro del grupo Pedrito (contraído)
@@ -6026,7 +6101,7 @@ function vFinanzas() {
           var tr=el('tr',{});
           var tieneNegocio = Number(g.monto_negocio)>0 || Number(g.monto_usd_negocio)>0;
           var esFilaDaiana = (g === gDaiMes);
-          var tdConc = el('td',{style:'font-weight:500'},(esFilaDaiana ? (dCard.style.display==='none' ? '▶ ' : '▼ ') : '')+(PF_CAT_ICON[g.categoria]||'')+' '+g.concepto+(tieneNegocio?' 🏢':''));
+          var tdConc = el('td',{style:'font-weight:500'},(esFilaDaiana ? (dCard.style.display==='none' ? '▶ ' : '▼ ') : '')+(PF_CAT_ICON[g.categoria]||'')+' '+g.concepto+(esFilaDaiana && horasMesDai > 0 ? ' · '+hsDai(horasMesDai) : '')+(tieneNegocio?' 🏢':''));
           if (esFilaDaiana) {
             tdConc.style.cursor = 'pointer';
             tdConc.title = 'Tocá para ver / editar horas y precio';
@@ -6256,7 +6331,7 @@ function vFinanzas() {
         gtit.appendChild(chev); gtit.appendChild(document.createTextNode(' ' + grupo.nombre + ' (' + deEsteGrupo.length + ')'));
         ghead.appendChild(gtit);
         var ghr = el('div',{style:'display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;font-size:12px;font-weight:600'});
-        if (esGrupoPedrito && sueldoMostrar > 0) ghr.appendChild(el('span',{style:'color:#0B9EDA'}, 'Sueldo Daiana ' + fmt(sueldoMostrar)));
+        if (esGrupoPedrito && sueldoMostrar > 0) ghr.appendChild(el('span',{style:'color:#0B9EDA'}, 'Sueldo Daiana ' + fmt(sueldoMostrar) + (horasMesDai > 0 ? ' · ' + hsDai(horasMesDai) : '')));
         ghr.appendChild(el('span',{style:'color:#3D8A32'}, 'Pagado ' + fmt(Math.round(pagadoGrp))));
         ghr.appendChild(el('span',{style:'color:'+(pendienteGrp>0?'#A32D2D':'#94A3B8')}, 'Sin pagar ' + fmt(Math.round(pendienteGrp))));
         ghr.appendChild(el('span',{style:'color:#64748B'}, 'Total ' + fmt(subtotal) + (subtotalUSD>0?' + '+fmtMon(subtotalUSD,'USD')+' (≈ '+fmt(eqHoyPF(subtotalUSD))+' hoy)':'')));
