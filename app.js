@@ -98,9 +98,16 @@ var logoData = document.getElementById('logo-data');
 if (logoEl && logoData) logoEl.src = JSON.parse(logoData.textContent);
 
 // DB - plain fetch, no SDK
+// Todas las llamadas a la base van con la sesión del usuario logueado (se renueva sola si venció)
+function qpFetch(url, o) {
+  return qpRefrescarSesion(false).then(function(){
+    o.headers = o.headers || {}; o.headers.Authorization = 'Bearer ' + getAuthKey();
+    return fetch(url, o);
+  });
+}
 function sbFetch(path, opts) {
   opts = opts || {};
-  return fetch(SB_URL + '/rest/v1/' + path, {
+  return qpFetch(SB_URL + '/rest/v1/' + path, {
     method: opts.method || 'GET',
     headers: {
       'apikey': SB_KEY,
@@ -122,7 +129,7 @@ function sbFetch(path, opts) {
 function dbGet(t) { return sbFetch(t + '?select=*'); }
 function dbIns(t, b) { return sbFetch(t, { method: 'POST', body: b }); }
 function dbUpdCol(t, col, val, b) {
-  return fetch(SB_URL + '/rest/v1/' + t + '?' + col + '=eq.' + val, {
+  return qpFetch(SB_URL + '/rest/v1/' + t + '?' + col + '=eq.' + val, {
     method: 'PATCH',
     headers: { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + SB_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
     body: JSON.stringify(b)
@@ -132,7 +139,7 @@ function dbUpdCol(t, col, val, b) {
   });
 }
 function dbUpd(t, id, b) {
-  return fetch(SB_URL + '/rest/v1/' + t + '?id=eq.' + id, {
+  return qpFetch(SB_URL + '/rest/v1/' + t + '?id=eq.' + id, {
     method: 'PATCH',
     headers: { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + SB_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
     body: JSON.stringify(b)
@@ -324,7 +331,7 @@ function go(v) {
 var _contactosFiltro = 'nuevo';
 function contactosFetch(path, opts) {
   opts = opts || {};
-  return fetch(SB_URL + '/rest/v1/' + path, {
+  return qpFetch(SB_URL + '/rest/v1/' + path, {
     method: opts.method || 'GET',
     headers: { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + getAuthKey(), 'Content-Type': 'application/json', 'Prefer': opts.prefer || 'return=representation' },
     body: opts.body ? JSON.stringify(opts.body) : undefined
@@ -981,7 +988,7 @@ function mRecibo(d) {
 }
 
 function pedirNumeroYRegistrar(d) {
-  fetch(SB_URL + '/rest/v1/rpc/next_recibo_num', {
+  qpFetch(SB_URL + '/rest/v1/rpc/next_recibo_num', {
     method: 'POST',
     headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' },
     body: '{}'
@@ -1567,7 +1574,7 @@ function vSistemas() {
           }
 
           if (nombreLM.indexOf('mobixerp') >= 0) {
-            fetch(SB_URL+'/rest/v1/rpc/get_metricas_negocios', {method:'POST',headers:{apikey:SB_KEY,Authorization:'Bearer '+SB_KEY,'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.json();}).then(function(negocios) {
+            qpFetch(SB_URL+'/rest/v1/rpc/get_metricas_negocios', {method:'POST',headers:{apikey:SB_KEY,Authorization:'Bearer '+SB_KEY,'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.json();}).then(function(negocios) {
               if (!Array.isArray(negocios)||!negocios.length){ metRow.innerHTML='<div style="padding:10px 14px;color:#94a3b8;font-size:12px">Sin negocios</div>'; return; }
               // Totales sumados
               var totOS = negocios.reduce(function(s,n){ return s+(n.ordenes_mes||0); },0);
@@ -1577,7 +1584,7 @@ function vSistemas() {
               // Celus en stock — fetch separado
               var SB_URL_M = s.supabase_url ? s.supabase_url.replace(/\/$/, '') : '';
               var SB_KEY_M = s.supabase_key || SB_KEY;
-              fetch(SB_URL+'/rest/v1/v_stock_actual?select=id', {headers:{apikey:SB_KEY,Authorization:'Bearer '+SB_KEY}})
+              qpFetch(SB_URL+'/rest/v1/v_stock_actual?select=id', {headers:{apikey:SB_KEY,Authorization:'Bearer '+SB_KEY}})
               .then(function(r){return r.json();}).then(function(stock){
                 var celusStock = Array.isArray(stock) ? stock.length : '?';
                 renderKPIs([
@@ -1811,7 +1818,7 @@ function vSistemas() {
 function mSistemaTalleres(s) {
   var url = s.supabase_url.replace(/\/$/,'');
   function edgeFn(body) {
-    return fetch('https://tviiikkdskucmgcmtswu.supabase.co/functions/v1/sistema-clientes', {
+    return qpFetch('https://tviiikkdskucmgcmtswu.supabase.co/functions/v1/sistema-clientes', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR2aWlpa2tkc2t1Y21nY210c3d1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY1MTM2OTQsImV4cCI6MjA5MjA4OTY5NH0.TtmNyaOd1gKVUmbBf0e1Epj8V3J6W5R64yPp9uLiDDg' },
       body: JSON.stringify(Object.assign({ supabase_url: url, supabase_key: s.supabase_key }, body))
@@ -1870,7 +1877,7 @@ function mSistemaTalleres(s) {
           var tog = el('label', {class:'tog'});
           var inp = el('input', {type:'checkbox'}); if (t.activo) inp.checked = true;
           (function(tid, ss){ inp.onchange = function(){
-            fetch('https://tviiikkdskucmgcmtswu.supabase.co/functions/v1/sistema-clientes', {
+            qpFetch('https://tviiikkdskucmgcmtswu.supabase.co/functions/v1/sistema-clientes', {
               method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR2aWlpa2tkc2t1Y21nY210c3d1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY1MTM2OTQsImV4cCI6MjA5MjA4OTY5NH0.TtmNyaOd1gKVUmbBf0e1Epj8V3J6W5R64yPp9uLiDDg'},
               body: JSON.stringify({supabase_url:url, supabase_key:ss.supabase_key, accion:'editar', id:tid, payload:{activo:this.checked}})
             });
@@ -1903,7 +1910,7 @@ function crearTaller(s, callback) {
   var slug = gv('nt-slug').trim(); if (!slug) { alert('Slug obligatorio'); return; }
   var venc = gv('nt-venc');
   var url = s.supabase_url.replace(/\/$/,'');
-  fetch('https://tviiikkdskucmgcmtswu.supabase.co/functions/v1/sistema-clientes', {
+  qpFetch('https://tviiikkdskucmgcmtswu.supabase.co/functions/v1/sistema-clientes', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR2aWlpa2tkc2t1Y21nY210c3d1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY1MTM2OTQsImV4cCI6MjA5MjA4OTY5NH0.TtmNyaOd1gKVUmbBf0e1Epj8V3J6W5R64yPp9uLiDDg' },
     body: JSON.stringify({ supabase_url: url, supabase_key: s.supabase_key, accion: 'crear_taller', payload: { nombre: nom, slug: slug, plan: gv('nt-plan'), fecha_vencimiento: venc || null, notas: gv('nt-notas') || null, activo: true } })
@@ -1925,7 +1932,7 @@ function editarTaller(t, s, callback) {
     var ok = el('button', {class:'btn btnp'}, 'Guardar');
     ok.onclick = function() {
       var venc = gv('et-venc');
-      fetch('https://tviiikkdskucmgcmtswu.supabase.co/functions/v1/sistema-clientes', {
+      qpFetch('https://tviiikkdskucmgcmtswu.supabase.co/functions/v1/sistema-clientes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR2aWlpa2tkc2t1Y21nY210c3d1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY1MTM2OTQsImV4cCI6MjA5MjA4OTY5NH0.TtmNyaOd1gKVUmbBf0e1Epj8V3J6W5R64yPp9uLiDDg' },
         body: JSON.stringify({ supabase_url: url, supabase_key: s.supabase_key, accion: 'editar_taller', id: t.id, payload: { nombre: gv('et-nom'), plan: gv('et-plan'), fecha_vencimiento: venc || null, notas: gv('et-notas') || null } })
@@ -1938,7 +1945,7 @@ function editarTaller(t, s, callback) {
 // NEGOCIOS DE MOBIXERP
 function mSistemaNegocios(s) {
   function edge(body) {
-    return fetch('https://tviiikkdskucmgcmtswu.supabase.co/functions/v1/mobix-negocios', {
+    return qpFetch('https://tviiikkdskucmgcmtswu.supabase.co/functions/v1/mobix-negocios', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR2aWlpa2tkc2t1Y21nY210c3d1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY1MTM2OTQsImV4cCI6MjA5MjA4OTY5NH0.TtmNyaOd1gKVUmbBf0e1Epj8V3J6W5R64yPp9uLiDDg' },
       body: JSON.stringify(body)
@@ -2203,7 +2210,7 @@ function cargarMetricasSis(s, row) {
           headers: { apikey: s.supabase_key, Authorization: 'Bearer ' + s.supabase_key, 'Content-Type': 'application/json' },
           body: '{}'
         }).then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      : fetch('https://tviiikkdskucmgcmtswu.supabase.co/functions/v1/metricas-sistema', {
+      : qpFetch('https://tviiikkdskucmgcmtswu.supabase.co/functions/v1/metricas-sistema', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -2469,7 +2476,7 @@ function vCobros() {
       if (!confirm('Generar cobros de fee para el mes actual? Solo crea los que no existen.')) return;
       btnCron.textContent = 'Generando...';
       btnCron.disabled = true;
-      fetch('https://tviiikkdskucmgcmtswu.supabase.co/rest/v1/rpc/generar_cobros_fee_mensual', {
+      qpFetch('https://tviiikkdskucmgcmtswu.supabase.co/rest/v1/rpc/generar_cobros_fee_mensual', {
         method: 'POST',
         headers: { apikey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR2aWlpa2tkc2t1Y21nY210c3d1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY1MTM2OTQsImV4cCI6MjA5MjA4OTY5NH0.TtmNyaOd1gKVUmbBf0e1Epj8V3J6W5R64yPp9uLiDDg', Authorization: 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR2aWlpa2tkc2t1Y21nY210c3d1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY1MTM2OTQsImV4cCI6MjA5MjA4OTY5NH0.TtmNyaOd1gKVUmbBf0e1Epj8V3J6W5R64yPp9uLiDDg', 'Content-Type': 'application/json' },
         body: '{}'
@@ -3137,7 +3144,7 @@ function mostrarReciboModal(d) {
   if (d.cobro_id && d.nuevoRecibo) {
     // Pago parcial/nuevo: SIEMPRE un recibo nuevo por cada pago (no reusar el del cobro)
     escribirLoading();
-    fetch(SB_URL + '/rest/v1/rpc/next_recibo_num', {
+    qpFetch(SB_URL + '/rest/v1/rpc/next_recibo_num', {
       method: 'POST',
       headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' },
       body: '{}'
@@ -3156,7 +3163,7 @@ function mostrarReciboModal(d) {
           window.__reciboNum = num;
           escribirRecibo(num, true);
         } else {
-          fetch(SB_URL + '/rest/v1/rpc/next_recibo_num', {
+          qpFetch(SB_URL + '/rest/v1/rpc/next_recibo_num', {
             method: 'POST',
             headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' },
             body: '{}'
@@ -4021,7 +4028,7 @@ function vSalud() {
   function callVacuum(forzar) {
     var url = 'https://tviiikkdskucmgcmtswu.supabase.co/functions/v1/run-vacuum';
     var auth = 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR2aWlpa2tkc2t1Y21nY210c3d1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY1MTM2OTQsImV4cCI6MjA5MjA4OTY5NH0.TtmNyaOd1gKVUmbBf0e1Epj8V3J6W5R64yPp9uLiDDg';
-    return fetch(url, {
+    return qpFetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': auth },
       body: JSON.stringify({ forzar: forzar })
@@ -4073,8 +4080,8 @@ function vSalud() {
   setApp(wrap);
 
   Promise.all([
-    fetch(HEALTH_URL, { method:'POST', headers:{'Content-Type':'application/json','Authorization':ANON}, body:'{}' }).then(function(r){ return r.json(); }).catch(function(){ return {}; }),
-    fetch('https://tviiikkdskucmgcmtswu.supabase.co/functions/v1/supa-costos', { method:'POST', headers:{'Content-Type':'application/json','Authorization':ANON}, body:'{}' }).then(function(r){ return r.json(); }).catch(function(){ return null; })
+    qpFetch(HEALTH_URL, { method:'POST', headers:{'Content-Type':'application/json','Authorization':ANON}, body:'{}' }).then(function(r){ return r.json(); }).catch(function(){ return {}; }),
+    qpFetch('https://tviiikkdskucmgcmtswu.supabase.co/functions/v1/supa-costos', { method:'POST', headers:{'Content-Type':'application/json','Authorization':ANON}, body:'{}' }).then(function(r){ return r.json(); }).catch(function(){ return null; })
   ]).then(function(res) {
     var d = res[0]; var costos = res[1];
     if (d.error) { loadDiv.textContent = 'Error: ' + d.error; return; }
@@ -8091,7 +8098,7 @@ function vFinanzas() {
     function consultarGastoRealPF(el2) {
       var tok = window._authToken; if (!tok) return;
       el2.textContent = 'Consultando gasto real...';
-      qpRefrescarSesion(false).then(function(){ return fetch(SB_URL+'/functions/v1/asesor-pf', {method:'POST', headers:{'Content-Type':'application/json','apikey':SB_KEY,'Authorization':'Bearer '+window._authToken}, body:JSON.stringify({modo:'uso'})}); })
+      qpRefrescarSesion(false).then(function(){ return qpFetch(SB_URL+'/functions/v1/asesor-pf', {method:'POST', headers:{'Content-Type':'application/json','apikey':SB_KEY,'Authorization':'Bearer '+window._authToken}, body:JSON.stringify({modo:'uso'})}); })
         .then(function(r){ return r.json().catch(function(){ return {}; }); })
         .then(function(d){
           if (d.error) { el2.textContent = 'Gasto real: '+d.error; return; }
@@ -8346,7 +8353,7 @@ function vFinanzas() {
       if (dc) datos.caja_detalle = {sueldo_depositado:Math.round(dc.sueldo), ingresos_personales_cargados:Math.round(dc.ing), pagos_hechos_del_mes:Math.round(dc.pag),
         cobros_negocio_ya_cobrados_este_mes:dc.cobL.map(function(c){ return {descripcion:c.descripcion||c.tipo_cobro, monto:Number(c.monto), fecha_pago:c.fecha_pago}; })};
       function enviarAsesor() {
-        return fetch(SB_URL+'/functions/v1/asesor-pf', {
+        return qpFetch(SB_URL+'/functions/v1/asesor-pf', {
           method:'POST',
           headers:{'Content-Type':'application/json','apikey':SB_KEY,'Authorization':'Bearer '+window._authToken},
           body:JSON.stringify({pregunta:o.pregunta||'', modo:o.modo||'completo', gasto_nuevo:o.gastoNuevo||null, mensajes:o.historial||[], datos:datos})
@@ -10003,7 +10010,7 @@ function mGestionFasesEstructura(s) {
 
 // La fase de El Piamonte se lee y se cambia por la edge function fases-piamonte (solo superadmin)
 function piamonteFase(fase) {
-  return fetch(SB_URL + '/functions/v1/fases-piamonte', {
+  return qpFetch(SB_URL + '/functions/v1/fases-piamonte', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'apikey': SB_KEY, 'Authorization': 'Bearer ' + getAuthKey() },
     body: JSON.stringify(fase ? { fase: fase } : {})
@@ -10117,7 +10124,7 @@ function coneosCall(action, payload) {
     sessionStorage.removeItem('qp_auth'); location.reload();
     return Promise.reject(new Error('sin sesión'));
   }
-  return fetch(SB_URL + '/functions/v1/coneos-admin', {
+  return qpFetch(SB_URL + '/functions/v1/coneos-admin', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'apikey': SB_KEY, 'Authorization': 'Bearer ' + tok },
     body: JSON.stringify({ action: action, payload: payload || {} })
@@ -11186,7 +11193,7 @@ function mNuevoPartner(sistemas,cb) {
       var nombre=gv('pnombre').trim(),email=gv('pemail').trim(),pass=gv('ppass').trim();
       if (!nombre||!email||!pass){ err.textContent='Completá todos los campos'; err.style.display=''; return; }
       btnG.disabled=true; btnG.textContent='Creando...';
-      fetch(SB_URL+'/functions/v1/panel-admin',{
+      qpFetch(SB_URL+'/functions/v1/panel-admin',{
         method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+SB_KEY},
         body:JSON.stringify({action:'crear_usuario_partner',email:email,password:pass,nombre:nombre})
       }).then(function(r){ return r.json(); }).then(function(res) {
@@ -11259,7 +11266,7 @@ function mEditarPartner(rev,sisList,sistemas,cb) {
       var revData={nombre:nombre};
       if (_logoB64) revData.logo_b64=_logoB64;
       dbUpd('revendedores',rev.id,revData).then(function() {
-        return fetch(SB_URL+'/rest/v1/panel_revendedor_sistemas?revendedor_id=eq.'+rev.id,{
+        return qpFetch(SB_URL+'/rest/v1/panel_revendedor_sistemas?revendedor_id=eq.'+rev.id,{
           method:'DELETE',headers:{apikey:SB_KEY,'Authorization':'Bearer '+SB_KEY}
         });
       }).then(function() {
