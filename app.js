@@ -4986,6 +4986,27 @@ function vFinanzas() {
       resCard.appendChild(rr);
       content.appendChild(resCard);
 
+      var pendientesTj = comprasCuotasPF.filter(function(p){ return (p.hechas||[]).length < p.n; });
+      if (pendientesTj.length) {
+        var cardTj = el('div',{class:'card',style:'padding:16px;margin-bottom:14px'});
+        cardTj.appendChild(el('div',{class:'st',style:'margin-bottom:8px'},'Compras en cuotas con tarjeta'));
+        pendientesTj.forEach(function(p){
+          var c = cuentasPF.find(function(x){ return x.id===p.cuenta_id; }), van = (p.hechas||[]).length, falta = 0;
+          for (var i=0; i<p.n; i++) if ((p.hechas||[]).indexOf(i+1)<0) falta += montoCuotaCompraPF(p.total,p.n,i);
+          var fila = el('div',{style:'display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 0;border-top:1px solid #F1F5F9'});
+          var info = el('div',{});
+          info.appendChild(el('div',{style:'font-weight:600;font-size:14px'}, p.concepto));
+          info.appendChild(el('div',{style:'font-size:12px;color:#64748B'}, (c?c.nombre:'Tarjeta')+' · van '+van+' de '+p.n+' · '+fmt(montoCuotaCompraPF(p.total,p.n,0))+' por mes · falta '+fmt(Math.round(falta*100)/100)));
+          var quitar = el('button',{class:'btn btnsm'},'Quitar');
+          quitar.onclick = function(){ qpConfirm('¿Dejar de cargar las cuotas que faltan de "'+p.concepto+'"? Las ya cargadas quedan.', function(){
+            comprasCuotasPF.splice(comprasCuotasPF.indexOf(p),1);
+            guardarComprasCuotasPF().then(function(){ renderAll(); }).catch(function(e){ alert('Error: '+e.message); });
+          }, {si:'Quitar', no:'Cancelar'}); };
+          fila.appendChild(info); fila.appendChild(quitar); cardTj.appendChild(fila);
+        });
+        content.appendChild(cardTj);
+      }
+
       if (!cuotasPF.length) { content.appendChild(el('div',{class:'card'},[el('div',{class:'emp'},'Sin cuotas todavia')])); return; }
 
       var card=el('div',{class:'card',style:'overflow-x:auto'});
@@ -5193,7 +5214,7 @@ function vFinanzas() {
         // para que el modulo completo (Tarjetas, Pedrito, Servicios, etc.) aparezca listo para editar o borrar.
         // Los "ajuste" puntuales (correcciones de un mes especifico) no se copian, no son recurrentes.
         if (ultimo) {
-          var noCuotaPrevios = gastosPF.filter(function(g){ return g.mes_id===ultimo.id && g.tipo!=='ajuste' && !g.cuota_id && !(g.prestamo_id && prestProg[g.prestamo_id]); });
+          var noCuotaPrevios = gastosPF.filter(function(g){ return g.mes_id===ultimo.id && g.tipo!=='ajuste' && !g.cuota_id && !/^ctj:/.test(g.origen_id||'') && !(g.prestamo_id && prestProg[g.prestamo_id]); });
           noCuotaPrevios.forEach(function(g) {
             // Conservar el dia del gasto en el mes nuevo (limitado a 28 para meses cortos)
             var dia = 1;
@@ -7246,6 +7267,48 @@ function vFinanzas() {
       {k:'Salidas', cat:'Ocio', ic:'🎭'},
       {k:'Otro', cat:'Varios', ic:'🧾'}
     ];
+    // ---- Compras en cuotas con tarjeta ----
+    // Se guarda la compra una sola vez; cada cuota entra como gasto pagado con la tarjeta cuando llega su fecha
+    var comprasCuotasPF = (function(){ var r = (config||[]).find(function(c){ return c.clave==='pf_compras_cuotas'; }); if (!r) return []; try { return JSON.parse(r.valor)||[]; } catch(e) { return []; } })();
+    function guardarComprasCuotasPF() {
+      return sbFetch('panel_config?on_conflict=clave', {method:'POST', body:{clave:'pf_compras_cuotas', valor:JSON.stringify(comprasCuotasPF)}, prefer:'resolution=merge-duplicates,return=minimal'});
+    }
+    function fechaCuotaCompraPF(fecha, i) {
+      var ym = ymSumaPF(fecha.slice(0,7), i);
+      var ultimoDia = new Date(Number(ym.slice(0,4)), Number(ym.slice(5,7)), 0).getDate();
+      return ym+'-'+String(Math.min(Number(fecha.slice(8,10)), ultimoDia)).padStart(2,'0');
+    }
+    // Las cuotas son iguales y la ultima absorbe los centavos
+    function montoCuotaCompraPF(total, n, i) {
+      var base = Math.floor(total*100/n)/100;
+      return i < n-1 ? base : Math.round((total - base*(n-1))*100)/100;
+    }
+    function generarCuotasCompraPF() {
+      if (window._qpGenCuotas) return window._qpGenCuotas;
+      var hoyStr = fechaLocalPF(Date.now()), nuevas = 0, cadena = Promise.resolve();
+      comprasCuotasPF.forEach(function(p){
+        p.hechas = p.hechas || [];
+        for (var i=0; i<p.n; i++) (function(i){
+          if (p.hechas.indexOf(i+1)>=0) return;
+          var f = fechaCuotaCompraPF(p.fecha, i); if (f > hoyStr) return;
+          var mm = mesesPF.find(function(x){ return x.year===Number(f.slice(0,4)) && x.month===Number(f.slice(5,7)); }); if (!mm) return;
+          var oid = 'ctj:'+p.id+':'+(i+1);
+          cadena = cadena.then(function(){
+            return sbFetch('panel_pf_gastos?origen_id=eq.'+encodeURIComponent(oid)+'&select=id').then(function(ya){
+              if (ya && ya.length) { p.hechas.push(i+1); return guardarComprasCuotasPF(); }
+              var row = {mes_id:mm.id, concepto:p.concepto+' (cuota '+(i+1)+'/'+p.n+')', monto:montoCuotaCompraPF(p.total, p.n, i), categoria:p.categoria, tipo:'varios', fecha:f, pagado:true, pagado_at:new Date().toISOString(), cuenta_id:p.cuenta_id, origen_id:oid};
+              return dbIns('panel_pf_gastos', row).then(function(r){
+                var g = (r&&r[0]) || row; g._entregas = []; gastosPF.push(g); nuevas++;
+                p.hechas.push(i+1); return guardarComprasCuotasPF();
+              });
+            });
+          });
+        })(i);
+      });
+      window._qpGenCuotas = cadena.then(function(){ window._qpGenCuotas = null; return nuevas; }, function(e){ window._qpGenCuotas = null; throw e; });
+      return window._qpGenCuotas;
+    }
+
     function mGastoRapidoPF() {
       var sel = TIPOS_RAPIDO_PF[0], fgLit = null;
       openM(makeModal('⚡ Gasto rápido', function(body) {
@@ -7262,7 +7325,20 @@ function vFinanzas() {
         fgLit = mkFg('Litros aprox.', mkInput('gr-litros','number','','ej: 30')); body.appendChild(fgLit); pintar();
         var cuentasOk = cuentasPF.filter(function(c){ return !c.reservada && c.moneda!=='USD'; });
         if (cuentasOk.length) {
-          addFg(body, '¿De qué cuenta sale?', mkSelect('gr-cuenta', cuentasOk.map(function(c){ return [c.id, etiqCtaPF(c)]; }), cuentaDefaultIngresoPF() || cuentasOk[0].id));
+          var selCta = mkSelect('gr-cuenta', cuentasOk.map(function(c){ return [c.id, etiqCtaPF(c)]; }), cuentaDefaultIngresoPF() || cuentasOk[0].id);
+          addFg(body, '¿De qué cuenta sale?', selCta);
+          var opc = []; for (var q=1; q<=24; q++) opc.push([String(q), q===1 ? '1 pago' : q+' cuotas']);
+          var selCuotas = mkSelect('gr-cuotas', opc, '1');
+          var fgCuotas = mkFg('Cuotas', selCuotas), ayuda = el('div',{style:'font-size:12px;color:#64748B;margin-top:4px'});
+          fgCuotas.appendChild(ayuda); body.appendChild(fgCuotas);
+          var pintarCuotas = function(){
+            var c = cuentasPF.find(function(x){ return x.id===selCta.value; }), esTj = !!c && c.tipo==='tarjeta';
+            fgCuotas.style.display = esTj ? '' : 'none';
+            var m = document.getElementById('gr-monto'), total = Number(m && m.value || 0), n = Number(selCuotas.value);
+            ayuda.textContent = n>1 ? (total>0 ? n+' cuotas de '+fmt(montoCuotaCompraPF(total,n,0))+'. ' : '')+'En Monto poné el total (con interés si tiene).' : '';
+          };
+          selCta.addEventListener('change', pintarCuotas); selCuotas.addEventListener('change', pintarCuotas);
+          body.addEventListener('input', pintarCuotas); setTimeout(pintarCuotas, 0);
         }
         mkRow2(body, mkFg('Fecha', mkInput('gr-fecha','date',new Date().toISOString().slice(0,10))), mkFg('Nota (opcional)', mkInput('gr-nota','text','')));
         setTimeout(function(){ var m = document.getElementById('gr-monto'); if (m) m.focus(); }, 50);
@@ -7282,7 +7358,18 @@ function vFinanzas() {
           if (cta && cta.tipo!=='tarjeta' && saldoCuentaPF(cta) - monto < 0 && saldoCuentaPF(cta) >= 0) {
             if (!confirm(etiqCtaPF(cta)+' quedaría en '+fmt(Math.round(saldoCuentaPF(cta)-monto))+'. ¿Cargarlo igual?')) return;
           }
+          var nCuotas = (cta && cta.tipo==='tarjeta') ? Number(gv('gr-cuotas')||1) : 1;
           var iso = new Date().toISOString();
+          if (nCuotas > 1) {
+            var plan = {id:Date.now().toString(36)+Math.random().toString(36).slice(2,6), cuenta_id:cid, concepto:conc+(nota?' — '+nota:''), categoria:sel.cat, total:monto, n:nCuotas, fecha:fecha, hechas:[]};
+            ok.disabled = true; ok.textContent = 'Guardando...';
+            comprasCuotasPF.push(plan);
+            guardarComprasCuotasPF().then(function(){
+              closeM();
+              return generarCuotasCompraPF().then(function(){ renderAll(); qpToast('Compra cargada en '+nCuotas+' cuotas de '+fmt(montoCuotaCompraPF(monto,nCuotas,0))); });
+            }).catch(function(e){ if (comprasCuotasPF.indexOf(plan)>=0 && !plan.hechas.length) comprasCuotasPF.splice(comprasCuotasPF.indexOf(plan),1); ok.disabled=false; ok.textContent='Cargar gasto'; alert('Error: '+e.message); });
+            return;
+          }
           var row = {mes_id:mm.id, concepto:conc+(nota?' — '+nota:'')+(litrosN>0?' · '+(Math.round(litrosN*10)/10)+' L':'')+(conTarjeta?' (tarjeta)':''), monto:monto, categoria:sel.cat, tipo:'varios', fecha:fecha, pagado:!conTarjeta};
           if (cuentasPF.length && !conTarjeta) { row.pagado_at = iso; row.cuenta_id = cid; }
           ok.disabled = true; ok.textContent = 'Guardando...';
@@ -7430,7 +7517,7 @@ function vFinanzas() {
       function candidatosPF() {
         var cand = [];
         gastosPF.forEach(function(g){
-          if (g.cuenta_id===c.id || (!g.pagado && /\(tarjeta\)/i.test(g.concepto||''))) { var gu = Number(g.monto_usd||0) > 0 && !(Number(g.monto||0) > 0); cand.push({fecha:String(g.fecha||g.pagado_at||'').slice(0,10), monto:gu?Number(g.monto_usd):Number(g.monto||0), usd:gu, usada:false, t:g.concepto}); }
+          if (g.cuenta_id===c.id || (!g.pagado && /\(tarjeta\)/i.test(g.concepto||''))) { var gu = Number(g.monto_usd||0) > 0 && !(Number(g.monto||0) > 0); cand.push({fecha:String(g.fecha||g.pagado_at||'').slice(0,10), monto:gu?Number(g.monto_usd):Number(g.monto||0), usd:gu, usada:false, t:g.concepto, cuota:/^ctj:/.test(g.origen_id||'')}); }
           (g._entregas||[]).forEach(function(e){ if (e.cuenta_id===c.id) cand.push({fecha:String(e.fecha||e.created_at||'').slice(0,10), monto:Number(e.monto||0), usd:e.moneda==='USD', usada:false, t:g.concepto}); });
         });
         // Gastos del negocio pagados con esta tarjeta (Negocio > Gastos > Registrar pago)
@@ -7485,7 +7572,7 @@ function vFinanzas() {
           var estado = 'nuevo', dup = null;
           if (x.anulado) estado = 'anulado';
           else {
-            dup = cand.find(function(k){ return !k.usada && !!k.usd === (x.moneda==='USD') && Math.abs(k.monto - x.monto) < (x.moneda==='USD' ? 0.02 : 1) && k.fecha && (dif(k.fecha, x.fecha) <= 3 || dif(k.fecha, x.orig) <= 3); });
+            dup = cand.find(function(k){ return !k.usada && !!k.usd === (x.moneda==='USD') && Math.abs(k.monto - x.monto) < (x.moneda==='USD' ? 0.02 : 1) && k.fecha && (dif(k.fecha, x.fecha) <= 3 || dif(k.fecha, x.orig) <= 3 || (k.cuota && dif(k.fecha, x.fecha) <= 20)); });
             if (dup) { dup.usada = true; estado = 'cargado'; if (dup.gid) cand.forEach(function(k2){ if (k2.gid===dup.gid) k2.usada = true; }); }
           }
           var vinc = null;
@@ -8724,6 +8811,7 @@ function vFinanzas() {
     }
 
     renderAll();
+    generarCuotasCompraPF().then(function(n){ if (n) renderAll(); }).catch(function(e){ qpToast('No se pudieron cargar las cuotas: '+e.message); });
 
     // ---- LIQUIDACION DE JUNTADA (quien le transfiere a quien) ----
     var liqJ = (function(){ var r = (config||[]).find(function(c){ return c.clave==='juntada_liq'; }); if (!r) return {}; try { return JSON.parse(r.valor) || {}; } catch(e) { return {}; } })();
