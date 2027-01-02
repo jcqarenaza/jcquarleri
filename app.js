@@ -7283,6 +7283,21 @@ function vFinanzas() {
       var base = Math.floor(total*100/n)/100;
       return i < n-1 ? base : Math.round((total - base*(n-1))*100)/100;
     }
+    // Cuotas todavia no cargadas de una tarjeta, agrupadas por el mes en que vence el resumen donde caen
+    function cuotasQueVienenPF(c) {
+      var mp = {};
+      comprasCuotasPF.forEach(function(p){
+        if (p.cuenta_id!==c.id) return;
+        for (var i=0; i<p.n; i++) {
+          if ((p.hechas||[]).indexOf(i+1)>=0) continue;
+          var k = cicloKeyTjPF(c, fechaCuotaCompraPF(p.fecha, i)), v = cfgTjPF(c) ? vencFechaTjPF(c,k) : null;
+          var key = v ? v.slice(0,7) : k;
+          mp[key] = mp[key] || {key:key, vence:!!v, monto:0};
+          mp[key].monto = Math.round((mp[key].monto + montoCuotaCompraPF(p.total, p.n, i))*100)/100;
+        }
+      });
+      return Object.keys(mp).sort().map(function(k){ return mp[k]; });
+    }
     function generarCuotasCompraPF() {
       if (window._qpGenCuotas) return window._qpGenCuotas;
       var hoyStr = fechaLocalPF(Date.now()), nuevas = 0, cadena = Promise.resolve();
@@ -7772,6 +7787,18 @@ function vFinanzas() {
           tbd.appendChild(tr);
         });
         tb.appendChild(tbd); tw.appendChild(tb); box.appendChild(tw);
+        var vienen = cuotasQueVienenPF(c);
+        if (vienen.length) {
+          var cq = el('div',{style:'margin:6px 0 10px;padding:10px 12px;background:#fff;border:1px solid #E2E8F0;border-radius:8px;max-width:420px'});
+          cq.appendChild(el('div',{style:'font-weight:600;font-size:12px;color:#1a2e4a;margin-bottom:4px'},'Cuotas que vienen'));
+          vienen.forEach(function(v){
+            var fila = el('div',{style:'display:flex;justify-content:space-between;gap:12px;font-size:12px;padding:4px 0;border-top:1px solid #F1F5F9'});
+            fila.appendChild(el('span',{style:'color:#64748B'}, (v.vence?'Resumen de ':'')+ymEtiqPF(v.key)));
+            fila.appendChild(el('span',{style:'font-weight:600'}, fmtTjPF(c, v.monto)));
+            cq.appendChild(fila);
+          });
+          box.appendChild(cq);
+        }
       });
     }
     function renderProxMesPF() {
